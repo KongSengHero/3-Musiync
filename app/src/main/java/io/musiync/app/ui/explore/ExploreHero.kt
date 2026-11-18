@@ -37,6 +37,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -77,9 +78,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -185,6 +191,9 @@ private fun HeroPager(
     onSlideLongClick: (Int) -> Unit,
 ) {
     val context = LocalContext.current
+    val latestScrollProgress by rememberUpdatedState(scrollProgress)
+    // the wipe and drifts are drawn left to right, so the pager runs Ltr and the text gets the locale's direction back
+    val textDirection = LocalLayoutDirection.current
 
     // with one card an infinite pager wraps onto itself and auto-advances against nothing, so a single card is just a static hero
     val isSingleItem = slides.size < 2
@@ -201,7 +210,7 @@ private fun HeroPager(
             while (true) {
                 delay(HeroAdvanceMillis)
                 // scrolled away, there's nothing to show the next card to
-                if (scrollProgress() > HeroStillFrom) continue
+                if (latestScrollProgress() > HeroStillFrom) continue
                 pagerState.animateScrollToPage(
                     pagerState.currentPage + 1,
                     animationSpec = tween(HeroSlideMillis, easing = HeroSlideEasing),
@@ -232,23 +241,26 @@ private fun HeroPager(
         configuration.screenWidthDp >= PeekMinWidthDp &&
         configuration.screenWidthDp <= configuration.screenHeightDp
 
-    HorizontalPager(
-        state = pagerState,
-        userScrollEnabled = !isSingleItem,
-        pageSize = if (peek) PeekPageSize else PageSize.Fill,
-        pageSpacing = if (peek) PeekPageGap else 0.dp,
-        modifier = Modifier.fillMaxSize(),
-    ) { page ->
-        val index = page.mod(slides.size)
-        HeroPage(
-            slide = slides[index],
-            pageOffset = { pagerState.offsetOf(page) },
-            wipeCurve = { wipeCurve },
-            edgeBlur = edgeBlur,
-            peek = peek,
-            onPillClick = { onSlideClick(index) },
-            onLongClick = { onSlideLongClick(index) },
-        )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = !isSingleItem,
+            pageSize = if (peek) PeekPageSize else PageSize.Fill,
+            pageSpacing = if (peek) PeekPageGap else 0.dp,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val index = page.mod(slides.size)
+            HeroPage(
+                slide = slides[index],
+                pageOffset = { pagerState.offsetOf(page) },
+                wipeCurve = { wipeCurve },
+                edgeBlur = edgeBlur,
+                peek = peek,
+                textDirection = textDirection,
+                onPillClick = { onSlideClick(index) },
+                onLongClick = { onSlideLongClick(index) },
+            )
+        }
     }
 }
 
@@ -263,6 +275,7 @@ private fun HeroPage(
     wipeCurve: () -> Float,
     edgeBlur: Boolean,
     peek: Boolean,
+    textDirection: LayoutDirection,
     onPillClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -273,12 +286,14 @@ private fun HeroPage(
         curve = wipeCurve,
         blur = edgeBlur,
         peek = peek,
-        modifier = Modifier.pointerInput(Unit) {
-            detectTapGestures(onLongPress = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                latestLongClick()
-            })
-        },
+        modifier = Modifier
+            .pointerInput(Unit) {
+                detectTapGestures(onLongPress = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestLongClick()
+                })
+            }
+            .semantics { onLongClick { latestLongClick(); true } },
     ) {
         HeroMedia(
             imageUrl = slide.imageUrl,
@@ -289,18 +304,20 @@ private fun HeroPage(
         // per page and under the text: drawn once over the whole pager it would dim the titles too
         HeroScrims()
 
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .pageTextDrift(pageOffset, peek)
-        ) {
-            HeroText(
-                label = slide.subtitle,
-                title = slide.title,
-                actionLabel = slide.actionLabel,
-                onPillClick = onPillClick,
-                modifier = Modifier.align(Alignment.BottomStart),
-            )
+        CompositionLocalProvider(LocalLayoutDirection provides textDirection) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pageTextDrift(pageOffset, peek)
+            ) {
+                HeroText(
+                    label = slide.subtitle,
+                    title = slide.title,
+                    actionLabel = slide.actionLabel,
+                    onPillClick = onPillClick,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
+            }
         }
     }
 }
@@ -477,7 +494,7 @@ private fun HeroPill(label: String, onClick: () -> Unit) {
             .height(33.dp)
             .clip(RoundedCornerShape(50))
             .background(HeroPillFill)
-            .clickable(interactionSource = null, indication = HeroPillHighlight, onClick = onClick)
+            .clickable(interactionSource = null, indication = HeroPillHighlight, role = Role.Button, onClick = onClick)
             .padding(horizontal = 17.dp),
     ) {
         Text(
