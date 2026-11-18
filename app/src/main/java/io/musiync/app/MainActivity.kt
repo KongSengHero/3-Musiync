@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Upgrade
 import io.musiync.app.data.listentogether.ServerConnectionState
 import androidx.compose.material3.DropdownMenu
@@ -167,7 +168,9 @@ import io.musiync.app.ui.components.handleDacVolumeKey
 import io.musiync.app.ui.components.VolumeHud
 import io.musiync.app.ui.navigation.AppDestination
 import io.musiync.app.ui.navigation.AppRoute
+import io.musiync.app.ui.shell.NavTab
 import io.musiync.app.ui.shell.SearchPill
+import io.musiync.app.ui.shell.StarPlaceholder
 import io.musiync.app.ui.screens.EqualizerPresetPage
 import io.musiync.app.ui.screens.SettingsChoicePage
 import io.musiync.app.ui.components.SpotifyImportAlert
@@ -548,7 +551,12 @@ private fun BitChordApp(
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val navTabs by AppSettings.navTabs.collectAsStateWithLifecycle()
+    var selectedTab by rememberSaveable { mutableIntStateOf(navTabs.first().id) }
+    // A tab the user just switched off can be the one on screen.
+    LaunchedEffect(navTabs) {
+        if (navTabs.none { it.id == selectedTab }) selectedTab = navTabs.first().id
+    }
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
         if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
@@ -1363,14 +1371,19 @@ private fun BitChordApp(
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, libraryLabel, searchLabel) {
-        listOf(
-            BottomTab(homeLabel, BitChordIcons.Home),
-            BottomTab(exploreLabel, BitChordIcons.TabExplore),
-            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
-            BottomTab(searchLabel, BitChordIcons.TabSearch),
-        )
+    // `navTabs` is declared next to `selectedTab`.
+    val starLabel = stringResource(R.string.tab_star)
+    val tabs = remember(navTabs, homeLabel, exploreLabel, libraryLabel, starLabel) {
+        navTabs.map { tab ->
+            when (tab) {
+                NavTab.HomeFeed -> BottomTab(homeLabel, BitChordIcons.Home)
+                NavTab.Explore -> BottomTab(exploreLabel, BitChordIcons.TabExplore)
+                NavTab.Library -> BottomTab(libraryLabel, BitChordIcons.TabLibrary)
+                NavTab.Star -> BottomTab(starLabel, Icons.Rounded.Star)
+            }
+        }
     }
+    val selectedBarIndex = navTabs.indexOfFirst { it.id == selectedTab }.coerceAtLeast(0)
 
     val scope = rememberCoroutineScope()
 
@@ -2807,9 +2820,9 @@ private fun BitChordApp(
     // minimizes the app. The gesture and the bar's back button both come here,
     // so they can never disagree about what is on top.
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
-        selectedMoodGenre != null || selectedTab != TAB_HOME
+        selectedMoodGenre != null || selectedTab != navTabs.first().id
     val goBack: () -> Unit = {
-        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = TAB_HOME
+        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = navTabs.first().id
     }
 
     Box(
@@ -3698,7 +3711,7 @@ private fun BitChordApp(
                                 pullState = explorePull,
                                 contentPadding = listPadding,
                             )
-                            TAB_SEARCH -> searchPage(searchListState)
+                            TAB_STAR -> StarPlaceholder(contentPadding = listPadding)
                             else -> LibraryScreen(
                                 signedIn = signedIn,
                                 state = libraryState,
@@ -3843,9 +3856,9 @@ private fun BitChordApp(
                             detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
                             detail != null -> detail.title
                             selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
-                            else -> tabs[selectedTab].let {
+                            else -> tabs.getOrNull(selectedBarIndex)?.let {
                                 if (it.label == "Play") stringResource(R.string.listen_now) else it.label
-                            }
+                            } ?: ""
                         }
                     },
                     // Every page, in either material, uses separated floating
@@ -3865,7 +3878,7 @@ private fun BitChordApp(
                             detail != null && detailActiveShelf != null -> true
                             detail != null -> detailScrolled
                             selectedMoodGenre != null -> true
-                            else -> scrolled || selectedTab == TAB_SEARCH
+                            else -> scrolled
                         }
                     },
                     refreshing = currentFeed != null && currentFeed in refreshing,
@@ -3878,10 +3891,7 @@ private fun BitChordApp(
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
                     // Only on the Search tab itself, not on anything pushed over it.
-                    accessory = if (
-                        route is AppRoute.Search ||
-                        (selectedTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null)
-                    ) {
+                    accessory = if (route is AppRoute.Search) {
                         {
                             // The search field lives up here in the bar, beside the
                             // account photo, so it answers the nav bar's Search tap
@@ -4202,14 +4212,7 @@ private fun BitChordApp(
                 val onTabSelected: (Int) -> Unit = { index ->
                     navigator.clear()
                     viewModel.closeMoodGenre()
-                    selectedTab = index
-
-                    // Every search tab tap resets the field, focuses it, and opens
-                    // the keyboard through SearchScreen's focus request.
-                    if (index == TAB_SEARCH) {
-                        viewModel.onQueryChange("")
-                        searchFocusRequested = true
-                    }
+                    navTabs.getOrNull(index)?.let { selectedTab = it.id }
                 }
 
                 if (glassActive) Column(
@@ -4226,7 +4229,7 @@ private fun BitChordApp(
                     // and the pair folds together on scroll. See [GlassNavBar].
                     GlassNavBar(
                         tabs = tabs,
-                        selectedIndex = selectedTab,
+                        selectedIndex = selectedBarIndex,
                         onTabSelected = onTabSelected,
                         scrollConnection = navBarScroll,
                         song = player.song,
@@ -4289,7 +4292,7 @@ private fun BitChordApp(
                     }
                     FloatingBottomBar(
                         tabs = tabs,
-                        selectedIndex = selectedTab,
+                        selectedIndex = selectedBarIndex,
                         hazeState = hazeState,
                         onTabSelected = onTabSelected,
                     )
@@ -6320,7 +6323,7 @@ private object PlayerSheetShape : Shape {
         Outline.Rectangle(Rect(0f, -size.height, size.width, size.height))
 }
 
-private const val TAB_HOME = 0
-private const val TAB_EXPLORE = 1
-private const val TAB_LIBRARY = 2
-private const val TAB_SEARCH = 3
+private val TAB_HOME = NavTab.HomeFeed.id
+private val TAB_EXPLORE = NavTab.Explore.id
+private val TAB_LIBRARY = NavTab.Library.id
+private val TAB_STAR = NavTab.Star.id

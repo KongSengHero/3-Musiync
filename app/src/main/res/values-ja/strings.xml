@@ -1435,4 +1435,11 @@
     <string name="bit_perfect_status_inexact">%1$s · 正確ではありません： このソースはロスレス PCM ではありません</string>
     <string name="bit_perfect_status_waiting">対応する出力でロスレスのトラックを待っています</string>
     <string name="bit_perfect_status_unavailable">このトラックでは利用できません（%1$s）</string>
+    <string name="tab_star">Star</string>
+    <string name="coming_soon">Coming soon</string>
+    <string name="nav_bar">Navigation bar</string>
+    <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>
+    <string name="nav_bar_reset">Reset to default</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
 </resources>

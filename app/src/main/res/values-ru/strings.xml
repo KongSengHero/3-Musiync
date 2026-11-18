@@ -1489,4 +1489,11 @@
     <string name="bit_perfect_status_inexact">%1$s · неточно: этот источник не является PCM без потерь</string>
     <string name="bit_perfect_status_waiting">Ожидание трека без потерь на поддерживаемом выходе</string>
     <string name="bit_perfect_status_unavailable">Недоступно для этого трека (%1$s)</string>
+    <string name="tab_star">Star</string>
+    <string name="coming_soon">Coming soon</string>
+    <string name="nav_bar">Navigation bar</string>
+    <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>
+    <string name="nav_bar_reset">Reset to default</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
 </resources>

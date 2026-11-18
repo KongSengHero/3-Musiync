@@ -1307,4 +1307,11 @@
     <string name="bit_perfect_status_inexact">%1$s · 정확하지 않음: 이 소스는 무손실 PCM이 아닙니다</string>
     <string name="bit_perfect_status_waiting">지원되는 출력에서 무손실 트랙을 기다리는 중</string>
     <string name="bit_perfect_status_unavailable">이 트랙에서 사용할 수 없음(%1$s)</string>
+    <string name="tab_star">Star</string>
+    <string name="coming_soon">Coming soon</string>
+    <string name="nav_bar">Navigation bar</string>
+    <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>
+    <string name="nav_bar_reset">Reset to default</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
 </resources>
