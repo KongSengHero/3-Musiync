@@ -65,7 +65,8 @@ fun ExploreScreen(
 
     PullToRefresh(refreshing = refreshing, onRefresh = onRefresh, state = pullState, modifier = modifier) {
         LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize()) {
-            item(key = "hero") {
+            // no Top Picks and nothing loading: skip the hero rather than leave an empty block
+            if (hero.isNotEmpty() || heroLoading || loading) item(key = "hero") {
                 ExploreHero(
                     slides = slides,
                     loading = heroLoading || loading,
