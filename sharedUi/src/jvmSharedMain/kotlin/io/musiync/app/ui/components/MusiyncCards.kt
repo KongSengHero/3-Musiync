@@ -228,25 +228,94 @@ fun CollectionTile(
     }
 }
 
-/** Variant 6: an artist tile, for a two-column grid. */
+/**
+ * A playlist the way YouTube's search lists one: the cover full width at 16:9
+ * with two lighter edges stacked above it, the count in a corner badge, then
+ * the title, who made it, and "View full playlist".
+ */
 @Composable
-fun ArtistTile(
-    name: String,
+fun PlaylistCard(
+    title: String,
     subtitle: String,
     thumbnailUrl: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
 ) {
-    Tile(name, subtitle, thumbnailUrl, onClick, onLongPress, modifier) {
-        Icon(
-            Icons.Rounded.PlaylistPlay,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.5f),
-            modifier = Modifier.padding(4.dp).size(40.dp).padding(8.dp),
-        )
+    val edge = MaterialTheme.colorScheme.onSurface
+    val count = COUNT.find(subtitle)?.value
+    // The count is in the badge; the line under the title is the rest.
+    val by = subtitle.split(" • ", " · ").map { it.trim() }
+        .filter { it.isNotEmpty() && it != count }.joinToString(" · ")
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(bottom = 24.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(
+                Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(4.dp)
+                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(edge.copy(alpha = 0.15f)),
+            )
+            Box(
+                Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(4.dp)
+                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(edge.copy(alpha = 0.3f)),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Slate900.copy(alpha = 0.8f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                ) {
+                    Icon(Icons.Rounded.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    if (count != null) {
+                        Text(count, style = MaterialTheme.typography.bodyMedium, fontSize = TextXxs, color = Color.White)
+                    }
+                }
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = TextSm, lineHeight = 20.sp, letterSpacing = 0.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                DimLine(by, TextXs, 0.7f)
+                DimLine("View full playlist", TextXs, 0.7f)
+            }
+            MoreDots(onLongPress)
+        }
     }
 }
+
+/** "25 songs", "1,204 videos" — the count YouTube writes into a playlist's subtitle. */
+private val COUNT = Regex("""\d[\d,.]*\s*(songs?|videos?|tracks?|episodes?)""", RegexOption.IGNORE_CASE)
 
 /** YouTube's own 480×360 frame for a video id, sharper than Music's search thumbnails. */
 fun videoThumbnail(videoId: String, fallback: String?): String? =

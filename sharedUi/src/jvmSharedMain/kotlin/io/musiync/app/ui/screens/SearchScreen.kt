@@ -17,7 +17,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import io.musiync.app.ui.components.PillSegmentedControl
-import io.musiync.app.ui.components.ArtistTile
+import io.musiync.app.ui.components.PlaylistCard
 import io.musiync.app.ui.components.CollectionTile
 import io.musiync.app.ui.components.SongCard
 import io.musiync.app.ui.components.VideoCard
@@ -397,15 +397,19 @@ fun SearchScreen(
                         // Project-Musiync's cards, one per kind: videos as YouTube
                         // cards, songs as rows, albums, playlists and artists as tiles
                         // two to a row, anything else as the plain row.
-                        val tiles = section.rows.filterIsInstance<SearchResult.Browse>()
-                            .filter { it.item.type != BrowseType.OTHER }
+                        // All is YouTube's page: every track a video card, playlists
+                        // as YouTube's playlist card, no albums. Artists keep the
+                        // plain row everywhere. The single-kind tabs keep the tiles.
+                        val all = filter == SearchFilter.ALL
+                        val tiles = if (all) emptyList() else section.rows.filterIsInstance<SearchResult.Browse>()
+                            .filter { it.item.type == BrowseType.ALBUM || it.item.type == BrowseType.PLAYLIST }
                         section.rows.forEachIndexed { index, row ->
                             when (row) {
                                 is SearchResult.TopTrack -> Unit
                                 is SearchResult.Track -> item(key = "track_${row.song.videoId}_$index") {
                                     val song = row.song
                                     val play = { onSongClick(tracks, tracks.indexOf(song).coerceAtLeast(0)) }
-                                    if (song.isVideo) {
+                                    if (song.isVideo || all) {
                                         VideoCard(
                                             title = song.title,
                                             channel = song.artist,
@@ -434,16 +438,27 @@ fun SearchScreen(
                                         )
                                     }
                                 }
-                                is SearchResult.Browse -> if (row.item.type == BrowseType.OTHER) {
-                                    item(key = "browse_${row.item.browseId}_$index") {
-                                        BrowseRow(
-                                            item = row.item,
-                                            onClick = { onBrowseClick(row.item) },
-                                            onLongPress = onBrowseLongPress?.let { { it(row.item) } },
-                                        )
-                                    }
+                                is SearchResult.Browse -> when {
+                                    row.item.type == BrowseType.OTHER || row.item.type == BrowseType.ARTIST ->
+                                        item(key = "browse_${row.item.browseId}_$index") {
+                                            BrowseRow(
+                                                item = row.item,
+                                                onClick = { onBrowseClick(row.item) },
+                                                onLongPress = onBrowseLongPress?.let { { it(row.item) } },
+                                            )
+                                        }
+                                    all && row.item.type == BrowseType.PLAYLIST ->
+                                        item(key = "playlist_${row.item.browseId}_$index") {
+                                            PlaylistCard(
+                                                title = row.item.title,
+                                                subtitle = row.item.subtitle,
+                                                thumbnailUrl = cardArtwork(row.item.thumbnailUrl),
+                                                onClick = { onBrowseClick(row.item) },
+                                                onLongPress = onBrowseLongPress?.let { { it(row.item) } },
+                                            )
+                                        }
+                                    else -> Unit
                                 }
-                                else Unit
                             }
                         }
                         tiles.chunked(2).forEachIndexed { pairIndex, pair ->
@@ -456,25 +471,14 @@ fun SearchScreen(
                                         val item = tile.item
                                         val open = { onBrowseClick(item) }
                                         val hold = onBrowseLongPress?.let { { it(item) } }
-                                        if (item.type == BrowseType.ARTIST) {
-                                            ArtistTile(
-                                                name = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = cardArtwork(item.thumbnailUrl),
-                                                onClick = open,
-                                                onLongPress = hold,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        } else {
-                                            CollectionTile(
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = cardArtwork(item.thumbnailUrl),
-                                                onClick = open,
-                                                onLongPress = hold,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                                        CollectionTile(
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = cardArtwork(item.thumbnailUrl),
+                                            onClick = open,
+                                            onLongPress = hold,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -502,7 +506,6 @@ private fun searchSections(rows: List<SearchResult>, filter: SearchFilter): List
     return listOf(
         SearchSection("Songs", rows.filterIsInstance<SearchResult.Track>()),
         SearchSection("Artists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ARTIST }),
-        SearchSection("Albums", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ALBUM }),
         SearchSection("Playlists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.PLAYLIST }),
         SearchSection("More", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.OTHER }),
     ).filter { it.rows.isNotEmpty() }
