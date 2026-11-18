@@ -352,7 +352,6 @@ import io.musiync.app.data.settings.LocalMusicSort
 import io.musiync.app.ui.screens.HomeScreen
 import io.musiync.app.ui.screens.LibraryGridPage
 import io.musiync.app.ui.screens.LibraryScreen
-import io.musiync.app.ui.screens.MoodGenrePlaylistsScreen
 import io.musiync.app.ui.screens.SearchScreen
 import io.musiync.app.data.settings.SongSort
 import io.musiync.app.ui.onboarding.OnboardingScreen
@@ -559,8 +558,6 @@ private fun BitChordApp(
     LaunchedEffect(navTabs) {
         if (navTabs.none { it.id == selectedTab }) {
             selectedTab = navTabs.first().id
-            // An open mood/genre belongs to Explore, which may be the tab just switched off.
-            viewModel.closeMoodGenre()
         }
     }
     // For jumps that force a tab: one switched off falls back to the first on the bar.
@@ -912,9 +909,6 @@ private fun BitChordApp(
     }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
-    val exploreState by viewModel.explore.collectAsStateWithLifecycle()
-    val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
-    val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
@@ -1259,7 +1253,6 @@ private fun BitChordApp(
 
     val homeListState = rememberLazyListState()
     val exploreListState = rememberLazyListState()
-    val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
@@ -1267,7 +1260,7 @@ private fun BitChordApp(
     val searchListState = rememberLazyListState()
     val currentListState = when (selectedTab) {
         TAB_HOME -> homeListState
-        TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
+        TAB_EXPLORE -> exploreListState
         TAB_LIBRARY -> libraryListState
         else -> searchListState
     }
@@ -2771,17 +2764,10 @@ private fun BitChordApp(
                 when (sourceType) {
                     PlaybackSourceType.BROWSE -> {
                         val id = sourceId ?: return@openSource
-                        viewModel.closeMoodGenre()
                         viewModel.openDetail(id, sourceTitle)
                     }
-                    PlaybackSourceType.HOME -> {
-                        viewModel.closeMoodGenre()
-                        selectTab(TAB_HOME)
-                    }
-                    PlaybackSourceType.SEARCH -> {
-                        viewModel.closeMoodGenre()
-                        navigator.push(AppRoute.Search(viewModel.query.value.trim()))
-                    }
+                    PlaybackSourceType.HOME -> selectTab(TAB_HOME)
+                    PlaybackSourceType.SEARCH -> navigator.push(AppRoute.Search(viewModel.query.value.trim()))
                     PlaybackSourceType.HISTORY -> {
                         navigator.push(AppRoute.History)
                         viewModel.loadHistory()
@@ -2826,15 +2812,14 @@ private fun BitChordApp(
         )
     }
 
-    // One step back, from anywhere: the page on top of the stack, then a mood
-    // or genre opened inside Explore, then any tab but the bar's first back to
-    // it. Only that first tab hands back to the system, which is what actually closes or
+    // One step back, from anywhere: the page on top of the stack, then any tab
+    // but the bar's first back to it. Only that first tab hands back to the system, which is what actually closes or
     // minimizes the app. The gesture and the bar's back button both come here,
     // so they can never disagree about what is on top.
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
-        selectedMoodGenre != null || selectedTab != navTabs.first().id
+        selectedTab != navTabs.first().id
     val goBack: () -> Unit = {
-        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = navTabs.first().id
+        if (!navigator.pop()) selectedTab = navTabs.first().id
     }
 
     Box(
@@ -3892,7 +3877,6 @@ private fun BitChordApp(
                         null -> when {
                             detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
                             detail != null -> detail.title
-                            selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
                             else -> tabs.getOrNull(selectedBarIndex)?.let {
                                 if (it.label == "Play") stringResource(R.string.listen_now) else it.label
                             } ?: ""
@@ -3914,7 +3898,6 @@ private fun BitChordApp(
                             route != null -> true
                             detail != null && detailActiveShelf != null -> true
                             detail != null -> detailScrolled
-                            selectedMoodGenre != null -> true
                             else -> scrolled
                         }
                     },
@@ -3923,7 +3906,7 @@ private fun BitChordApp(
                     // The same step the back gesture takes — see [goBack] —
                     // offered on anything pushed over a tab.
                     onBack = when {
-                        route != null || detail != null || selectedMoodGenre != null -> goBack
+                        route != null || detail != null -> goBack
                         else -> null
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
@@ -3957,7 +3940,7 @@ private fun BitChordApp(
                                 ),
                             )
                         }
-                    } else if (route == null && detail == null && selectedMoodGenre == null) {
+                    } else if (route == null && detail == null) {
                         {
                             SearchPill(
                                 placeholder = org.jetbrains.compose.resources.stringResource(SharedRes.string.search_hint),
@@ -4248,7 +4231,6 @@ private fun BitChordApp(
                 // routes and release pages alike — goes with it.
                 val onTabSelected: (Int) -> Unit = { index ->
                     navigator.clear()
-                    viewModel.closeMoodGenre()
                     navTabs.getOrNull(index)?.let { selectedTab = it.id }
                 }
 

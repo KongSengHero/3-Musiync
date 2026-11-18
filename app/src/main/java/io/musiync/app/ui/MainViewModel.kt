@@ -56,8 +56,6 @@ import io.musiync.app.data.model.withoutRepeatsOf
 import io.musiync.app.data.model.LibraryPage
 import io.musiync.app.data.model.LibraryState
 import io.musiync.app.data.model.LikeStatus
-import io.musiync.app.data.model.MoodGenre
-import io.musiync.app.data.model.MoodGenreSection
 import io.musiync.app.data.model.PlaylistPrivacy
 import io.musiync.app.data.model.SearchFilter
 import io.musiync.app.data.model.SearchResult
@@ -171,15 +169,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _topPicksLoading = MutableStateFlow(false)
     val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
     private var topPicksJob: Job? = null
-
-    private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
-    val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
-
-    private val _selectedMoodGenre = MutableStateFlow<MoodGenre?>(null)
-    val selectedMoodGenre: StateFlow<MoodGenre?> = _selectedMoodGenre.asStateFlow()
-
-    private val _moodGenreShelves = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
-    val moodGenreShelves: StateFlow<UiState<List<HomeShelf>>> = _moodGenreShelves.asStateFlow()
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -1676,71 +1665,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // a guest's or failed history; Loading means a fetch is already in flight (see reloadForAccount)
             if (_history.value is UiState.Error) loadHistory()
         }
-    }
-
-    private suspend fun fetchExplore() {
-        val state = YtMusicRepository.moodAndGenres().fold(
-            onSuccess = { sections ->
-                if (sections.isEmpty()) {
-                    UiState.Error(text(R.string.nothing_to_explore))
-                } else {
-                    UiState.Success(sections)
-                }
-            },
-            onFailure = { UiState.Error(it.friendly()) },
-        )
-        _explore.value = state
-        (state as? UiState.Success)?.data?.let(::loadMoodGenreArtwork)
-    }
-
-    /**
-     * Category buttons do not carry thumbnails themselves. Resolve a small
-     * number at a time from the shelves they open, so the grid gains real art
-     * without saturating the browse client or delaying the category list.
-     */
-    private fun loadMoodGenreArtwork(sections: List<MoodGenreSection>) {
-        viewModelScope.launch {
-            val limiter = Semaphore(4)
-            coroutineScope {
-                sections.flatMap(MoodGenreSection::items).forEach { item ->
-                    launch {
-                        val artwork = limiter.withPermit {
-                            YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
-                        } ?: return@launch
-                        val current = (_explore.value as? UiState.Success)?.data ?: return@launch
-                        _explore.value = UiState.Success(current.map { section ->
-                            section.copy(items = section.items.map { currentItem ->
-                                if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
-                                    currentItem.copy(thumbnailUrl = artwork)
-                                } else {
-                                    currentItem
-                                }
-                            })
-                        })
-                    }
-                }
-            }
-        }
-    }
-
-    fun openMoodGenre(item: MoodGenre) {
-        _selectedMoodGenre.value = item
-        _moodGenreShelves.value = UiState.Loading
-        viewModelScope.launch {
-            _moodGenreShelves.value = YtMusicRepository.moodGenreShelves(item.browseId, item.params).fold(
-                onSuccess = { shelves ->
-                    if (shelves.isEmpty()) UiState.Error(text(R.string.nothing_to_explore))
-                    else UiState.Success(shelves)
-                },
-                onFailure = { UiState.Error(it.friendly()) },
-            )
-        }
-    }
-
-    fun closeMoodGenre(): Boolean {
-        if (_selectedMoodGenre.value == null) return false
-        _selectedMoodGenre.value = null
-        return true
     }
 
     /** Tapping a tab should leave any pushed page behind. */
