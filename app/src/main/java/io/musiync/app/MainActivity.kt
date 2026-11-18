@@ -102,6 +102,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2985,7 +2986,7 @@ private fun BitChordApp(
                     val pageDetailListState = remember(key) {
                         detailListStates.getOrPut(key) { LazyListState() }
                     }
-                    val searchPage: @Composable (LazyListState) -> Unit = { searchPageListState ->
+                    val searchPage: @Composable (LazyListState, Int) -> Unit = { searchPageListState, searchPageReset ->
                         SearchScreen(
                             query = query,
                             onQueryChange = viewModel::onQueryChange,
@@ -2997,7 +2998,7 @@ private fun BitChordApp(
                             loadingMore = searchLoadingMore,
                             onLoadMore = viewModel::loadMoreSearchResults,
                             listState = searchPageListState,
-                            scrollResetTrigger = searchScrollReset,
+                            scrollResetTrigger = searchPageReset,
                             focusRequested = searchFocusRequested,
                             onFocusHandled = { searchFocusRequested = false },
                             // Search hits are alternatives to each other, not a running
@@ -3604,16 +3605,33 @@ private fun BitChordApp(
                             // A fresh page starts clean; a results page runs its
                             // query again if the view model has moved on (Back
                             // from a later search to an earlier one).
+                            // Scroll resets from this page's own re-run, discounted so
+                            // the page comes back where it was left.
+                            var ownReruns by remember { mutableIntStateOf(0) }
                             LaunchedEffect(pageRoute) {
                                 if (pageRoute.query.isBlank()) {
                                     viewModel.onQueryChange("")
                                 } else if (viewModel.query.value.trim() != pageRoute.query) {
-                                    viewModel.searchFor(pageRoute.query)
+                                    val before = viewModel.searchScrollReset.value
+                                    // The Addons source has its own search; searchFor is YouTube's.
+                                    if (searchSource == SearchSource.ADDONS) {
+                                        viewModel.onQueryChange(pageRoute.query)
+                                        viewModel.submitSearch()
+                                    } else {
+                                        viewModel.searchFor(pageRoute.query)
+                                    }
+                                    ownReruns += viewModel.searchScrollReset.value - before
                                 }
                             }
+                            // Frozen while the page fades out under the next search,
+                            // whose submit bumps the trigger: that reset is not this page's.
+                            val pageReset = searchScrollReset - ownReruns
+                            val onScreen = transition.targetState == EnterExitState.Visible
+                            val shownReset = remember { mutableIntStateOf(pageReset) }
+                            SideEffect { if (onScreen) shownReset.intValue = pageReset }
                             // Saveable under this page's SaveableStateProvider(key): its own
                             // state per search page, restored on Back, dropped off the stack.
-                            searchPage(rememberLazyListState())
+                            searchPage(rememberLazyListState(), if (onScreen) pageReset else shownReset.intValue)
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
                             TAB_HOME -> HomeScreen(
                                 state = visibleHomeState,

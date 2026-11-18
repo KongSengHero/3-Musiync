@@ -54,7 +54,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,8 +188,14 @@ fun SearchScreen(
     // Search keeps one list state while its contents change. Reset it for each
     // new request so choosing a recent search cannot inherit the history's
     // previous scroll position (or a previous result page's position).
+    // Only a change seen while this page is composed counts: a page composed
+    // again (Back to an earlier search) keeps the scroll it was left at.
+    var seenScrollReset by remember { mutableIntStateOf(scrollResetTrigger) }
     LaunchedEffect(scrollResetTrigger) {
-        if (scrollResetTrigger > 0) listState.scrollToItem(0)
+        if (scrollResetTrigger != seenScrollReset) {
+            seenScrollReset = scrollResetTrigger
+            listState.scrollToItem(0)
+        }
     }
     // A non-empty suggestion list means the field is mid-edit — see
     // MainViewModel.suggestions. Nothing below it is worth showing while it is
