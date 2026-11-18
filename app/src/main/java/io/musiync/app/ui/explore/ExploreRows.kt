@@ -44,7 +44,7 @@ data class ExploreInput(
 )
 
 fun Song.toShelfItem(): ShelfItem =
-    ShelfItem(title = title, subtitle = artist, thumbnailUrl = thumbnailUrl, videoId = videoId, browseId = null)
+    ShelfItem(title = title, subtitle = artist, thumbnailUrl = thumbnailUrl, videoId = videoId, browseId = null, isVideo = isVideo)
 
 /** Turns BitChord's data into Mochy's Home rows, in Mochy's order. Pure. */
 object ExploreRows {

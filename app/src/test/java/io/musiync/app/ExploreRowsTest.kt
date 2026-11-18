@@ -82,6 +82,7 @@ class ExploreRowsTest {
         val older = rows.first { it.kind == ExploreKind.HISTORY } as ExploreRow.Tracks
         assertEquals(songs(1..12).map { it.toShelfItem() }, recent.items)
         assertEquals(songs(13..20), older.songs)
+        assertTrue(song(1).copy(isVideo = true).toShelfItem().isVideo)
     }
 
     @Test
