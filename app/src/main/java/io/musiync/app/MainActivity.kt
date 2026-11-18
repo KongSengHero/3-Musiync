@@ -1781,7 +1781,7 @@ private fun BitChordApp(
      * current queue playing. It then replaces the queue the way [startRadio]
      * does, and AutoPlay carries it on past its last track.
      */
-    val openTopPick: (TopPick, String) -> Unit = { pick, label ->
+    val openTopPickFrom: (TopPick, String, PlaybackSourceType) -> Unit = { pick, label, sourceType ->
         val browseId = pick.browseId
         if (pick.kind == TopPickKind.LATEST_RELEASE && browseId != null) {
             viewModel.openDetail(
@@ -1805,7 +1805,7 @@ private fun BitChordApp(
                     it.copy(
                         radioName = label,
                         playbackSource = label,
-                        playbackSourceType = PlaybackSourceType.HOME,
+                        playbackSourceType = sourceType,
                         playbackSourceId = sourceId,
                     )
                 }
@@ -1816,6 +1816,7 @@ private fun BitChordApp(
             }
         }
     }
+    val openTopPick: (TopPick, String) -> Unit = { pick, label -> openTopPickFrom(pick, label, PlaybackSourceType.HOME) }
     /**
      * A Find Your Mood tile, on Home or on its Show all grid: that mood's
      * station, steered by the same scene words the Mood for You card was
@@ -3695,8 +3696,8 @@ private fun BitChordApp(
                                     ),
                                 heroLoading = topPicksLoading,
                                 listState = exploreListState,
-                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
                                 revealSeen = exploreRevealSeen,
+                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
                                 pullState = explorePull,
                                 contentPadding = listPadding,
@@ -3722,7 +3723,7 @@ private fun BitChordApp(
                                     playFrom(songs, index, QueueSource(title, PlaybackSourceType.EXPLORE))
                                 },
                                 onSongLongPress = { openSongMenu(it) },
-                                onTopPickClick = openTopPick,
+                                onTopPickClick = { pick, label -> openTopPickFrom(pick, label, PlaybackSourceType.EXPLORE) },
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(
