@@ -474,6 +474,7 @@ object AppSettings {
 
     /** Music videos come off the Home feed, along with any shelf left with nothing else on it. */
     val hideHomeVideos = MutableStateFlow(false)
+    val navTabs = MutableStateFlow(io.musiync.app.ui.shell.NavConfig.DEFAULT)
 
     /** Home's Top Picks for You shelf. */
     val hideTopPicks = MutableStateFlow(false)
@@ -1036,6 +1037,7 @@ object AppSettings {
         preferMusicOnly.value = prefs.getBoolean(KEY_PREFER_MUSIC_ONLY, false)
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
+        navTabs.value = io.musiync.app.ui.shell.NavConfig.decode(prefs.getString(KEY_NAV_TABS, null))
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
         hideHomeMoods.value = prefs.getBoolean(KEY_HIDE_HOME_MOODS, false)
         squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
@@ -1477,6 +1479,12 @@ object AppSettings {
     fun setHideHomeVideos(value: Boolean) {
         hideHomeVideos.value = value
         prefs.edit().putBoolean(KEY_HIDE_HOME_VIDEOS, value).apply()
+    }
+
+    fun setNavTabs(value: List<io.musiync.app.ui.shell.NavTab>) {
+        if (!io.musiync.app.ui.shell.NavConfig.isValid(value)) return
+        navTabs.value = value
+        prefs.edit().putString(KEY_NAV_TABS, io.musiync.app.ui.shell.NavConfig.encode(value)).apply()
     }
 
     fun setHideTopPicks(value: Boolean) {
@@ -2300,6 +2308,7 @@ object AppSettings {
     private const val KEY_PREFER_MUSIC_ONLY = "prefer_music_only"
     private const val KEY_HIDE_RECENTS = "hide_recents"
     private const val KEY_HIDE_HOME_VIDEOS = "hide_home_videos"
+    private const val KEY_NAV_TABS = "nav_tabs"
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"
     private const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
