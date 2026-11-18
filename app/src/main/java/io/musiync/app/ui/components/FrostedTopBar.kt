@@ -176,7 +176,7 @@ fun FrostedTopBar(
     /**
      * A page control filling the bar from the leading gutter to [actions] — the
      * Search tab's field — set on a pill of its own; see [AccessoryPill].
-     * Root tabs have no back button there for it to collide with.
+     * With [onBack] set it starts after the back button instead.
      */
     accessory: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
@@ -317,10 +317,17 @@ fun FrostedTopBar(
             // The accessory takes everything from the leading gutter up to the
             // actions, which keep their own width at the trailing end.
             val edge = if (useFloatingChrome) BAR_GUTTER else 4.dp
+            // A pushed page (a search results page) starts the accessory after
+            // its back button so the field neither hides nor steals its taps.
+            val accessoryStart = when {
+                onBack == null -> edge
+                useFloatingChrome -> BAR_GUTTER + TOP_CONTROL_SIZE + ACCESSORY_GAP
+                else -> BackInset
+            }
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = edge) else Modifier)
+                    .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = accessoryStart) else Modifier)
                     // The page's gutter (the navbar keeps Apple's wider one);
                     // the pill's inset below is internal padding around the
                     // icons, not extra margin.
