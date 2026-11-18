@@ -336,7 +336,7 @@ fun FrostedTopBar(
             ) {
                 if (accessory != null) {
                     Box(Modifier.weight(1f)) {
-                        AccessoryPill(content = accessory)
+                        AccessoryPill(hazeState = backButtonHazeState, content = accessory)
                     }
                     Spacer(Modifier.width(ACCESSORY_GAP))
                 }
@@ -450,20 +450,26 @@ private fun ActionsRow(modifier: Modifier, content: @Composable () -> Unit) {
  * The bar's accessory — the Search tab's field — as a squircle pill at the
  * height of the controls beside it, in the field's own solid fill.
  *
- * Deliberately the same with Liquid Glass on as off: the field is somewhere
- * to type, and on glass its hint and text took the glass's content colour
- * over whatever page was scrolling under it. The controls beside it still
- * follow the glass setting.
+ * With Liquid Glass off it is the field's own solid fill. With it on it takes
+ * the same glass surface as the controls beside it ([artworkPageSurface]); the
+ * field's hint and text keep their normal theme colours rather than the glass's
+ * content colour, which read poorly over whatever page was scrolling under it.
  */
 @Composable
-private fun AccessoryPill(content: @Composable () -> Unit) {
+private fun AccessoryPill(hazeState: HazeState?, content: @Composable () -> Unit) {
     val shape = remember { SquirclePillShape() }
+    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(TOP_CONTROL_SIZE)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .then(
+                if (useLiquidGlass) {
+                    artworkPageSurface(shape = shape, hazeState = hazeState)
+                } else {
+                    Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+                },
+            ),
     ) {
         CompositionLocalProvider(LocalSearchFieldOnSurface provides true, content = content)
     }
