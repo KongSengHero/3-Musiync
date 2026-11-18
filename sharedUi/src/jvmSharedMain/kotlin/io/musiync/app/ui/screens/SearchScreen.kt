@@ -226,7 +226,11 @@ fun SearchScreen(
         // The FrostedTopBar is visible on this tab (showing "Search"), so we
         // clear it fully — status bar inset + bar height + breathing gap — so
         // the search field sits cleanly below the bar instead of overlapping it.
-        Column(modifier = Modifier.padding(top = topPadding)) {
+        // With nothing of its own up here (the app keeps the field and chips in
+        // its bar), the list starts at the top and scrolls under the bar, so the
+        // bar's glass has the results to sample rather than an empty band.
+        val headerEmpty = !showField && sourceSwitcher == null && !showFilters
+        Column(modifier = Modifier.padding(top = if (headerEmpty) 0.dp else topPadding)) {
             if (showField) {
                 SearchField(
                     query = query,
@@ -273,7 +277,10 @@ fun SearchScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            contentPadding = PaddingValues(
+                top = if (headerEmpty) topPadding else 0.dp,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
         ) {
             when {
                 searchingLibrary || searchingAddons -> librarySearchResults(

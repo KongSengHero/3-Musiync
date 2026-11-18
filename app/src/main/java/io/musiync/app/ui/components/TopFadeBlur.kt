@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.musiync.app.data.settings.AppSettings
@@ -81,11 +82,13 @@ fun TopFadeBlur(
     hazeState: HazeState,
     pageColor: Color,
     modifier: Modifier = Modifier,
+    /** Added to the strip, for chrome taller than the bar alone — Search's chips. */
+    extraHeight: Dp = 0.dp,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(topBarHeight() + FADE_RUN)
+            .height(topBarHeight() + extraHeight + FADE_RUN)
             // The strip is a third-resolution copy of the page, softer than the
             // page itself even where the blur has run out, so ending it outright
             // left a line across whatever text it ended on. Its last stretch

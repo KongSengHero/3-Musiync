@@ -3838,6 +3838,7 @@ private fun BitChordApp(
                 if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
+                        extraHeight = if (route is AppRoute.Search) searchChipsHeight else 0.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .rotate(180f)
@@ -3847,6 +3848,7 @@ private fun BitChordApp(
                     TopFadeBlur(
                         hazeState = hazeState,
                         pageColor = chromePageColor,
+                        extraHeight = if (route is AppRoute.Search) searchChipsHeight else 0.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .graphicsLayer { alpha = topFadeAlpha },
