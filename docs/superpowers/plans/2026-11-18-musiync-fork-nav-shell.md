@@ -58,14 +58,14 @@ Expected: `docs/superpowers/` shows as untracked, nothing else. If checkout refu
 - [ ] **Step 2: Baseline build (may take 10+ minutes; run in background)**
 
 ```bash
-./gradlew :app:assembleDebug 2>&1 | tail -30
+./gradlew :app:assembleDevDebug 2>&1 | tail -30
 ```
 Expected: `BUILD SUCCESSFUL`. If it fails on NDK/CMake, install the missing SDK component named in the error only after asking the user, then rerun. Record the outcome; later tasks assume this passes.
 
 - [ ] **Step 3: Baseline unit tests**
 
 ```bash
-./gradlew :app:testDebugUnitTest 2>&1 | tail -30
+./gradlew :app:testDevDebugUnitTest 2>&1 | tail -30
 ```
 Record how many tests pass and any that already fail. Pre-existing failures are not ours to fix; list them in the task report.
 
@@ -106,7 +106,7 @@ Expected: `ls wearos` prints only `protocol`.
 - [ ] **Step 3: Verify**
 
 ```bash
-./gradlew :app:assembleDebug 2>&1 | tail -15
+./gradlew :app:assembleDevDebug 2>&1 | tail -15
 ```
 Expected: `BUILD SUCCESSFUL`.
 
@@ -167,7 +167,7 @@ Expected: `namespace = "io.musiync.app"`, `applicationId = "io.musiync.app"`, de
 - [ ] **Step 5: Build and test**
 
 ```bash
-./gradlew :app:assembleDebug :app:testDebugUnitTest 2>&1 | tail -30
+./gradlew :app:assembleDevDebug :app:testDevDebugUnitTest 2>&1 | tail -30
 ```
 Expected: build succeeds; test result equals the Task 1 baseline.
 
@@ -276,7 +276,7 @@ class NavConfigTest {
 - [ ] **Step 2: Run to verify it fails**
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests 'io.musiync.app.NavConfigTest' 2>&1 | tail -15
+./gradlew :app:testDevDebugUnitTest --tests 'io.musiync.app.NavConfigTest' 2>&1 | tail -15
 ```
 Expected: FAIL, unresolved reference `NavConfig`.
 
@@ -347,7 +347,7 @@ object NavConfig {
 - [ ] **Step 4: Run to verify it passes**
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests 'io.musiync.app.NavConfigTest' 2>&1 | tail -15
+./gradlew :app:testDevDebugUnitTest --tests 'io.musiync.app.NavConfigTest' 2>&1 | tail -15
 ```
 Expected: all tests pass.
 
@@ -400,7 +400,7 @@ git commit -m "feat: add NavTab and NavConfig with validation"
 - [ ] **Step 5: Verify and commit**
 
 ```bash
-./gradlew :app:compileDebugKotlin 2>&1 | tail -10
+./gradlew :app:compileDevDebugKotlin 2>&1 | tail -10
 git add -A && git commit -m "feat: persist the bottom bar tab list"
 ```
 Expected: `BUILD SUCCESSFUL`.
@@ -444,7 +444,7 @@ Search stays in the bottom bar until Task 7, so the app compiles and runs after 
     }
 ```
 
-Run: `./gradlew :app:testDebugUnitTest --tests 'io.musiync.app.AppNavigatorTest' 2>&1 | tail -15`. Expected: FAIL, unresolved `Search`.
+Run: `./gradlew :app:testDevDebugUnitTest --tests 'io.musiync.app.AppNavigatorTest' 2>&1 | tail -15`. Expected: FAIL, unresolved `Search`.
 
 - [ ] **Step 2: Add the route** in `AppNavigator.kt`, inside `sealed interface AppRoute`, after `data object Moods : AppRoute`:
 
@@ -576,9 +576,9 @@ Add `import io.musiync.app.ui.shell.SearchPill`.
 - [ ] **Step 9: Build, test, run**
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug 2>&1 | tail -20
+./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug 2>&1 | tail -20
 ```
-Expected: success. A `when` the compiler reports as non-exhaustive over `AppRoute` gets an `is AppRoute.Search ->` branch. Then install on a device/emulator (`./gradlew :app:installDebug`) and check by hand: pill shows on Home, Explore, Library; tap opens Search with keyboard; type, Enter shows results; Back returns to the tab; two searches in a row then Back twice steps back through them.
+Expected: success. A `when` the compiler reports as non-exhaustive over `AppRoute` gets an `is AppRoute.Search ->` branch. Then install on a device/emulator (`./gradlew :app:installDevDebug`) and check by hand: pill shows on Home, Explore, Library; tap opens Search with keyboard; type, Enter shows results; Back returns to the tab; two searches in a row then Back twice steps back through them.
 
 - [ ] **Step 10: Commit**
 
@@ -605,6 +605,15 @@ git add -A && git commit -m "feat: search page as a route with a pill on every t
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
 ```
+
+`LocaleStringsTest` requires every `values-*/strings.xml` to contain every base key (17 locales already fail it at baseline for other keys). Do not add to the failures: append the same seven lines (English text) to each locale file before its closing tag:
+
+```bash
+for f in app/src/main/res/values-*/strings.xml; do
+  sed -i 's#</resources>#    <string name="tab_star">Star</string>\n    <string name="coming_soon">Coming soon</string>\n    <string name="nav_bar">Navigation bar</string>\n    <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>\n    <string name="nav_bar_reset">Reset to default</string>\n    <string name="move_up">Move up</string>\n    <string name="move_down">Move down</string>\n</resources>#' "$f"
+done
+```
+Task 9 compares test failures to the baseline: 17 failures, all `LocaleStringsTest.strings_containsAllBaseKeys[*]`.
 
 - [ ] **Step 2: Create `ui/shell/StarPlaceholder.kt`:**
 
@@ -700,7 +709,7 @@ In `canGoBack` and `goBack` replace `TAB_HOME` with `navTabs.first().id`:
 - [ ] **Step 8: Build, test, run**
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug 2>&1 | tail -20
+./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug 2>&1 | tail -20
 ```
 Then by hand on a device: bar shows Home, Explore, Star, Library; Star shows "Coming soon"; Back from Star/Explore/Library goes to the first tab; search pill still works from each tab.
 
@@ -831,7 +840,7 @@ Add `import androidx.compose.material.icons.rounded.Menu` if the file lacks it.
 - [ ] **Step 4: Build, test, run**
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug 2>&1 | tail -20
+./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug 2>&1 | tail -20
 ```
 Fix any non-exhaustive `when (SettingsChoiceKind)` the compiler reports with a `NAV_BAR` branch. By hand: Settings, Appearance, Navigation bar opens; switch a tab off, the bar loses it; at 2 tabs the remaining switches cannot turn the last two off; arrows reorder; relaunch keeps the order; Reset restores the default; switching off the tab currently shown moves to the first tab.
 
@@ -848,7 +857,7 @@ git add -A && git commit -m "feat: navigation bar settings page"
 - [ ] **Step 1: Full checks**
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug 2>&1 | tail -30
+./gradlew :app:testDevDebugUnitTest :app:assembleDevDebug 2>&1 | tail -30
 git grep -nI 'TAB_SEARCH\|com\.music\.bitchord' -- . ':!docs/superpowers' | head
 ```
 Expected: success; test result equals Task 1 baseline plus the new tests; grep prints nothing.
