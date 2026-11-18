@@ -14,7 +14,9 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.unit.sp
 import io.musiync.app.R
 import io.musiync.app.data.settings.AppFont
@@ -119,6 +121,16 @@ private val LegacyTypography = Typography(
     labelSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 11.sp),
 ).withFamily(SFProDisplayLegacy)
 
+/** Mona Sans, Project-Musiync's typeface: one variable file, a weight per step. */
+@OptIn(ExperimentalTextApi::class)
+private val MonaSans = FontFamily(
+    listOf(400, 500, 600, 700, 800).map { w ->
+        Font(R.font.mona_sans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    },
+)
+
+private val MonaSansTypography = LegacyTypography.withFamily(MonaSans)
+
 /** Applies [family] to every style in the scale, so nothing is left on Roboto. */
 private fun Typography.withFamily(family: FontFamily) = Typography(
     displayLarge = displayLarge.copy(fontFamily = family),
@@ -149,6 +161,7 @@ fun BitChordTheme(
         typography = when (font) {
             AppFont.DEFAULT -> BitChordTypography
             AppFont.LEGACY -> LegacyTypography
+            AppFont.MONA_SANS -> MonaSansTypography
         },
         content = content,
     )

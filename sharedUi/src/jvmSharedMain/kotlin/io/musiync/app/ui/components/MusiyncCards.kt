@@ -135,7 +135,7 @@ fun VideoCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = title,
-                        style = TextStyle(fontSize = TextSm, lineHeight = 20.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = TextSm, lineHeight = 20.sp, letterSpacing = 0.sp),
                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -187,6 +187,7 @@ fun SongCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontSize = TextSm,
                     color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -300,10 +301,11 @@ private fun Tile(
                 Modifier.weight(1f).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(title, fontSize = TextXs, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontSize = TextXs, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotBlank()) {
                     Text(
                         subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontSize = TextXxs50,
                         lineHeight = 10.sp,
                         color = Color.White.copy(alpha = 0.7f),
@@ -335,10 +337,10 @@ private fun Stamp(
     ) {
         if (isLive) {
             Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = Red400, modifier = Modifier.size(12.dp))
-            Text("LIVE", fontSize = TextXxs, letterSpacing = 1.sp, color = color)
+            Text("LIVE", style = MaterialTheme.typography.bodyMedium, fontSize = TextXxs, letterSpacing = 1.sp, color = color)
         } else {
             if (music) Icon(Icons.Rounded.MusicNote, null, tint = color.copy(alpha = alpha), modifier = Modifier.size(12.dp))
-            Text(durationText.orEmpty(), fontSize = TextXxs, letterSpacing = 1.sp, color = color.copy(alpha = alpha))
+            Text(durationText.orEmpty(), style = MaterialTheme.typography.bodyMedium, fontSize = TextXxs, letterSpacing = 1.sp, color = color.copy(alpha = alpha))
         }
     }
 }
@@ -348,6 +350,7 @@ private fun DimLine(text: String, size: TextUnit, alpha: Float) {
     if (text.isBlank()) return
     Text(
         text = text,
+        style = MaterialTheme.typography.bodyMedium,
         fontSize = size,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
         maxLines = 1,

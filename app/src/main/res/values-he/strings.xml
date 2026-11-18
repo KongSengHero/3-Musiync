@@ -1434,6 +1434,8 @@
     <string name="font_legacy">קלאסי</string>
     <string name="font_default_subtitle">SF Pro Display · משקלי Apple Music</string>
     <string name="font_legacy_subtitle">SF Pro Display · המשקלים העבים המקוריים</string>
+    <string name="font_mona_sans">Mona Sans</string>
+    <string name="font_mona_sans_subtitle">Mona Sans · Project-Musiync's typeface</string>
     <string name="font_footer">האפשרות קלאסי מחזירה את הגופן העבה והצפוף יותר שהאפליקציה השתמשה בו לפני שהותאמה ל-Apple Music.</string>
     <string name="bit_perfect_output">פלט Bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">פלט Bit-perfect מוכן, ולכן ההגדרות המעומעמות אינן פעילות ולא מתבקשות גרסאות Dolby Atmos. הן יפעלו שוב כשה-DAC ינותק או כשהמצב ייכבה.</string>

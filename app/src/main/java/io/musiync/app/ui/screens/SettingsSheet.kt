@@ -2102,6 +2102,7 @@ private fun AppFont.localizedLabel(): String = stringResource(
     when (this) {
         AppFont.DEFAULT -> R.string.font_default
         AppFont.LEGACY -> R.string.font_legacy
+        AppFont.MONA_SANS -> R.string.font_mona_sans
     },
 )
 
@@ -2111,6 +2112,7 @@ private fun AppFont.description(): String = stringResource(
     when (this) {
         AppFont.DEFAULT -> R.string.font_default_subtitle
         AppFont.LEGACY -> R.string.font_legacy_subtitle
+        AppFont.MONA_SANS -> R.string.font_mona_sans_subtitle
     },
 )
 
