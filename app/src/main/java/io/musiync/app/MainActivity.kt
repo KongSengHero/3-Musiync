@@ -2964,7 +2964,7 @@ private fun BitChordApp(
                     val pageDetailListState = remember(key) {
                         detailListStates.getOrPut(key) { LazyListState() }
                     }
-                    val searchPage: @Composable () -> Unit = {
+                    val searchPage: @Composable (LazyListState) -> Unit = { searchPageListState ->
                         SearchScreen(
                             query = query,
                             onQueryChange = viewModel::onQueryChange,
@@ -2975,7 +2975,7 @@ private fun BitChordApp(
                             results = results,
                             loadingMore = searchLoadingMore,
                             onLoadMore = viewModel::loadMoreSearchResults,
-                            listState = searchListState,
+                            listState = searchPageListState,
                             scrollResetTrigger = searchScrollReset,
                             focusRequested = searchFocusRequested,
                             onFocusHandled = { searchFocusRequested = false },
@@ -3590,7 +3590,9 @@ private fun BitChordApp(
                                     viewModel.searchFor(pageRoute.query)
                                 }
                             }
-                            searchPage()
+                            // Saveable under this page's SaveableStateProvider(key): its own
+                            // state per search page, restored on Back, dropped off the stack.
+                            searchPage(rememberLazyListState())
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
                             TAB_HOME -> HomeScreen(
                                 state = visibleHomeState,
@@ -3696,7 +3698,7 @@ private fun BitChordApp(
                                 pullState = explorePull,
                                 contentPadding = listPadding,
                             )
-                            TAB_SEARCH -> searchPage()
+                            TAB_SEARCH -> searchPage(searchListState)
                             else -> LibraryScreen(
                                 signedIn = signedIn,
                                 state = libraryState,
