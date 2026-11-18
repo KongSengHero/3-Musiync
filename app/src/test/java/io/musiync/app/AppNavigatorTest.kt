@@ -127,4 +127,25 @@ class AppNavigatorTest {
         assertTrue(navigator.pop())
         assertTrue(navigator.visibleRoute() is AppRoute.LibraryShowAll)
     }
+
+    @Test
+    fun eachSearchOpensANewPageAndBackReturnsInOrder() {
+        navigator.push(AppRoute.Search(""))
+        navigator.pop()
+        navigator.push(AppRoute.Search("daft punk"))
+        navigator.push(AppRoute.Search("justice"))
+        assertEquals(AppRoute.Search("justice"), navigator.visibleRoute())
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.Search("daft punk"), navigator.visibleRoute())
+        assertTrue(navigator.pop())
+        assertNull(navigator.visibleRoute())
+        assertFalse(navigator.pop())
+    }
+
+    @Test
+    fun theSameSearchOnScreenIsNotPushedTwice() {
+        navigator.push(AppRoute.Search("a"))
+        navigator.push(AppRoute.Search("a"))
+        assertEquals(1, navigator.entries.size)
+    }
 }

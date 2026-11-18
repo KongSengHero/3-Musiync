@@ -25,7 +25,7 @@ import io.musiync.app.data.model.withCorrectedType
 object SearchHistory {
 
     /** Deep enough to be useful, shallow enough that the list stays scannable. */
-    private const val MAX_ENTRIES = 20
+    private const val MAX_ENTRIES = 50
 
     private lateinit var prefs: SharedPreferences
     private val json = Json

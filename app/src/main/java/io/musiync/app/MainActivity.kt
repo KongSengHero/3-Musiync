@@ -167,6 +167,7 @@ import io.musiync.app.ui.components.handleDacVolumeKey
 import io.musiync.app.ui.components.VolumeHud
 import io.musiync.app.ui.navigation.AppDestination
 import io.musiync.app.ui.navigation.AppRoute
+import io.musiync.app.ui.shell.SearchPill
 import io.musiync.app.ui.screens.EqualizerPresetPage
 import io.musiync.app.ui.screens.SettingsChoicePage
 import io.musiync.app.ui.components.SpotifyImportAlert
@@ -899,6 +900,24 @@ private fun BitChordApp(
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
+    // Every submitted search is a page of its own. From the entry page the
+    // entry page is replaced, so one Back leaves search instead of landing
+    // on an empty field.
+    val openSearchResults: (String) -> Unit = { term ->
+        val q = term.trim()
+        if (q.isNotEmpty() && searchSource != SearchSource.LIBRARY) {
+            if ((navigator.visibleRoute() as? AppRoute.Search)?.query?.isBlank() == true) navigator.pop()
+            navigator.push(AppRoute.Search(q))
+        }
+    }
+    val submitSearchPage: () -> Unit = {
+        viewModel.submitSearch()
+        openSearchResults(viewModel.query.value)
+    }
+    val searchForPage: (String) -> Unit = { term ->
+        viewModel.searchFor(term)
+        openSearchResults(term)
+    }
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
     val addonResults by viewModel.addonResults.collectAsStateWithLifecycle()
     // Collected rather than read once, so addon rows in search re-dim the
@@ -2040,7 +2059,7 @@ private fun BitChordApp(
                     // answer to a spoken request than silence is.
                     dismissPlayer()
                     navigator.clear()
-                    selectedTab = TAB_SEARCH
+                    navigator.push(AppRoute.Search(request.query.trim()))
                     viewModel.searchFor(request.query)
                 }
             }
@@ -2736,7 +2755,7 @@ private fun BitChordApp(
                     }
                     PlaybackSourceType.SEARCH -> {
                         viewModel.closeMoodGenre()
-                        selectedTab = TAB_SEARCH
+                        navigator.push(AppRoute.Search(viewModel.query.value.trim()))
                     }
                     PlaybackSourceType.HISTORY -> {
                         navigator.push(AppRoute.History)
@@ -2944,6 +2963,191 @@ private fun BitChordApp(
                     // while the slot is fading out.
                     val pageDetailListState = remember(key) {
                         detailListStates.getOrPut(key) { LazyListState() }
+                    }
+                    val searchPage: @Composable () -> Unit = {
+                        SearchScreen(
+                            query = query,
+                            onQueryChange = viewModel::onQueryChange,
+                            filter = filter,
+                            currentSong = player.song,
+                            isPlaying = player.isPlaying,
+                            onFilterChange = viewModel::onFilterChange,
+                            results = results,
+                            loadingMore = searchLoadingMore,
+                            onLoadMore = viewModel::loadMoreSearchResults,
+                            listState = searchListState,
+                            scrollResetTrigger = searchScrollReset,
+                            focusRequested = searchFocusRequested,
+                            onFocusHandled = { searchFocusRequested = false },
+                            // Search hits are alternatives to each other, not a running
+                            // order — play the one tapped and build a station from it.
+                            onSongClick = { songs, index ->
+                                songs.getOrNull(index)?.let { song ->
+                                    viewModel.recordEntity(SearchHistoryEntity(
+                                        id = song.videoId,
+                                        title = song.title,
+                                        subtitle = song.artist.ifEmpty { "" },
+                                        artworkUrl = song.thumbnailUrl,
+                                        entityType = EntityType.TRACK,
+                                    ))
+                                    playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+                                }
+                            },
+                            onSongLongPress = openSongMenu,
+                            onSongSwipe = onSongSwipe,
+                            onTopResultPlay = { song ->
+                                viewModel.recordEntity(SearchHistoryEntity(
+                                    id = song.videoId,
+                                    title = song.title,
+                                    subtitle = song.artist.ifEmpty { "" },
+                                    artworkUrl = song.thumbnailUrl,
+                                    entityType = EntityType.TRACK,
+                                ))
+                                playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+                            },
+                            onTopResultPlaylist = { song ->
+                                viewModel.recordEntity(SearchHistoryEntity(
+                                    id = song.videoId,
+                                    title = song.title,
+                                    subtitle = song.artist.ifEmpty { "" },
+                                    artworkUrl = song.thumbnailUrl,
+                                    entityType = EntityType.TRACK,
+                                ))
+                                viewModel.loadPlaylists()
+                                playlistTarget = song
+                            },
+                            onBrowseClick = { item ->
+                                viewModel.recordEntity(SearchHistoryEntity(
+                                    id = item.browseId ?: "",
+                                    title = item.title,
+                                    subtitle = item.subtitle.ifBlank { "" },
+                                    artworkUrl = item.thumbnailUrl,
+                                    entityType = when (item.type) {
+                                        BrowseType.ALBUM -> EntityType.ALBUM
+                                        BrowseType.ARTIST -> EntityType.ARTIST
+                                        BrowseType.PLAYLIST -> EntityType.PLAYLIST
+                                        BrowseType.OTHER -> EntityType.OTHER
+                                    },
+                                ))
+                                viewModel.openDetail(
+                                    browseId = item.browseId,
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    thumbnailUrl = item.thumbnailUrl,
+                                    type = item.type,
+                                )
+                            },
+                            onBrowseLongPress = { item ->
+                                // A search row does say what it is, so its own type is
+                                // better than what the browse id can be read to mean.
+                                if (item.type != BrowseType.ARTIST) {
+                                    openBrowseMenu(
+                                        BrowseTarget(
+                                            browseId = item.browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            type = item.type,
+                                            downloadId = downloadIdFor(item.browseId),
+                                        ),
+                                    )
+                                }
+                            },
+                            history = searchHistory,
+                            suggestions = searchSuggestions,
+                            typeaheadResults = viewModel.typeaheadResults.collectAsStateWithLifecycle().value,
+                            onSubmit = submitSearchPage,
+                            // Suggestions land in search history via searchFor → recordSearch.
+                            // History items (onHistoryClick) navigate/play without re-logging.
+                            onSuggestionClick = searchForPage,
+                            onHistoryClick = { entity ->
+                                // Tap a history entity: navigate to it or play it directly.
+                                // Do NOT recordEntity here — tapping an existing history item
+                                // must not update its timestamp and push it to the top.
+                                when (entity.entityType) {
+                                    EntityType.TRACK -> {
+                                        // Play the track by its video id
+                                        playRadio(
+                                            io.musiync.app.data.model.Song(
+                                                videoId = entity.id,
+                                                title = entity.title,
+                                                artist = entity.subtitle,
+                                                thumbnailUrl = entity.artworkUrl,
+                                            ),
+                                            QueueSource(entity.title, PlaybackSourceType.SEARCH),
+                                        )
+                                    }
+                                    EntityType.ALBUM, EntityType.ARTIST, EntityType.PLAYLIST, EntityType.OTHER -> {
+                                        viewModel.openDetail(
+                                            browseId = entity.id,
+                                            title = entity.title,
+                                            subtitle = entity.subtitle,
+                                            thumbnailUrl = entity.artworkUrl,
+                                        )
+                                    }
+                                }
+                            },
+                            onHistoryRemove = viewModel::removeSearch,
+                            onHistoryClear = viewModel::clearSearchHistory,
+                            onTypeaheadLongPress = openSongMenu,
+                            contentPadding = listPadding,
+                            // Snug under the bar rather than a page's breathing
+                            // gap below it: the field is in the bar (see the bar's
+                            // accessory), so what comes next is the field's own
+                            // suggestions and filters, and a gap reads as a break.
+                            topPadding = topBarHeight() + 4.dp,
+                            showField = false,
+                            // The settings page's own two-state selector, so the
+                            // app has one look for "pick one of these".
+                            sourceSwitcher = {
+                                SegmentedControl(
+                                    options = listOf(
+                                        stringResource(R.string.search_source_youtube),
+                                        stringResource(R.string.library),
+                                        stringResource(R.string.search_source_addons),
+                                    ),
+                                    selectedIndex = searchSource.ordinal,
+                                    onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
+                                )
+                            },
+                            searchingLibrary = searchSource == SearchSource.LIBRARY,
+                            libraryResults = libraryResults,
+                            searchingAddons = searchSource == SearchSource.ADDONS,
+                            addonResults = addonResults,
+                            isBlocked = { song ->
+                                val configId = SourceRegistry.parseTrackKey(song.videoId)?.first
+                                !SourceRegistry.permitsForPlayback(configId, addonCeiling)
+                            },
+                            onBlockedSongClick = { song -> blockedAddonSong = song },
+                            addonHistory =viewModel.addonSearchHistory.collectAsStateWithLifecycle().value,
+                            onAddonHistoryClick = { term ->
+                                viewModel.onQueryChange(term)
+                                viewModel.submitSearch()
+                            },
+                            onAddonHistoryRemove = viewModel::removeAddonSearch,
+                            onAddonHistoryClear = viewModel::clearAddonSearchHistory,
+                            // The same queue opening the Local Music folder and
+                            // tapping the row there would give.
+                            onLibrarySongClick = { songs, index ->
+                                playFrom(
+                                    songs,
+                                    index,
+                                    if (searchSource == SearchSource.ADDONS) {
+                                        QueueSource(
+                                            context.getString(R.string.search_source_addons),
+                                            PlaybackSourceType.BROWSE,
+                                            "addons:search",
+                                        )
+                                    } else {
+                                        QueueSource(
+                                            context.getString(R.string.local_music),
+                                            PlaybackSourceType.BROWSE,
+                                            "local:all",
+                                        )
+                                    },
+                                )
+                            },
+                        )
                     }
                     val pageContent: @Composable () -> Unit = {
                         if (pageRoute == AppRoute.History) {
@@ -3375,6 +3579,18 @@ private fun BitChordApp(
                                     null
                                 },
                             )
+                        } else if (pageRoute is AppRoute.Search) {
+                            // A fresh page starts clean; a results page runs its
+                            // query again if the view model has moved on (Back
+                            // from a later search to an earlier one).
+                            LaunchedEffect(pageRoute) {
+                                if (pageRoute.query.isBlank()) {
+                                    viewModel.onQueryChange("")
+                                } else if (viewModel.query.value.trim() != pageRoute.query) {
+                                    viewModel.searchFor(pageRoute.query)
+                                }
+                            }
+                            searchPage()
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
                             TAB_HOME -> HomeScreen(
                                 state = visibleHomeState,
@@ -3480,189 +3696,7 @@ private fun BitChordApp(
                                 pullState = explorePull,
                                 contentPadding = listPadding,
                             )
-                            TAB_SEARCH -> SearchScreen(
-                                query = query,
-                                onQueryChange = viewModel::onQueryChange,
-                                filter = filter,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                onFilterChange = viewModel::onFilterChange,
-                                results = results,
-                                loadingMore = searchLoadingMore,
-                                onLoadMore = viewModel::loadMoreSearchResults,
-                                listState = searchListState,
-                                scrollResetTrigger = searchScrollReset,
-                                focusRequested = searchFocusRequested,
-                                onFocusHandled = { searchFocusRequested = false },
-                                // Search hits are alternatives to each other, not a running
-                                // order — play the one tapped and build a station from it.
-                                onSongClick = { songs, index ->
-                                    songs.getOrNull(index)?.let { song ->
-                                        viewModel.recordEntity(SearchHistoryEntity(
-                                            id = song.videoId,
-                                            title = song.title,
-                                            subtitle = song.artist.ifEmpty { "" },
-                                            artworkUrl = song.thumbnailUrl,
-                                            entityType = EntityType.TRACK,
-                                        ))
-                                        playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
-                                    }
-                                },
-                                onSongLongPress = openSongMenu,
-                                onSongSwipe = onSongSwipe,
-                                onTopResultPlay = { song ->
-                                    viewModel.recordEntity(SearchHistoryEntity(
-                                        id = song.videoId,
-                                        title = song.title,
-                                        subtitle = song.artist.ifEmpty { "" },
-                                        artworkUrl = song.thumbnailUrl,
-                                        entityType = EntityType.TRACK,
-                                    ))
-                                    playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
-                                },
-                                onTopResultPlaylist = { song ->
-                                    viewModel.recordEntity(SearchHistoryEntity(
-                                        id = song.videoId,
-                                        title = song.title,
-                                        subtitle = song.artist.ifEmpty { "" },
-                                        artworkUrl = song.thumbnailUrl,
-                                        entityType = EntityType.TRACK,
-                                    ))
-                                    viewModel.loadPlaylists()
-                                    playlistTarget = song
-                                },
-                                onBrowseClick = { item ->
-                                    viewModel.recordEntity(SearchHistoryEntity(
-                                        id = item.browseId ?: "",
-                                        title = item.title,
-                                        subtitle = item.subtitle.ifBlank { "" },
-                                        artworkUrl = item.thumbnailUrl,
-                                        entityType = when (item.type) {
-                                            BrowseType.ALBUM -> EntityType.ALBUM
-                                            BrowseType.ARTIST -> EntityType.ARTIST
-                                            BrowseType.PLAYLIST -> EntityType.PLAYLIST
-                                            BrowseType.OTHER -> EntityType.OTHER
-                                        },
-                                    ))
-                                    viewModel.openDetail(
-                                        browseId = item.browseId,
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        thumbnailUrl = item.thumbnailUrl,
-                                        type = item.type,
-                                    )
-                                },
-                                onBrowseLongPress = { item ->
-                                    // A search row does say what it is, so its own type is
-                                    // better than what the browse id can be read to mean.
-                                    if (item.type != BrowseType.ARTIST) {
-                                        openBrowseMenu(
-                                            BrowseTarget(
-                                                browseId = item.browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                                type = item.type,
-                                                downloadId = downloadIdFor(item.browseId),
-                                            ),
-                                        )
-                                    }
-                                },
-                                history = searchHistory,
-                                suggestions = searchSuggestions,
-                                typeaheadResults = viewModel.typeaheadResults.collectAsStateWithLifecycle().value,
-                                onSubmit = viewModel::submitSearch,
-                                // Suggestions land in search history via searchFor → recordSearch.
-                                // History items (onHistoryClick) navigate/play without re-logging.
-                                onSuggestionClick = viewModel::searchFor,
-                                onHistoryClick = { entity ->
-                                    // Tap a history entity: navigate to it or play it directly.
-                                    // Do NOT recordEntity here — tapping an existing history item
-                                    // must not update its timestamp and push it to the top.
-                                    when (entity.entityType) {
-                                        EntityType.TRACK -> {
-                                            // Play the track by its video id
-                                            playRadio(
-                                                io.musiync.app.data.model.Song(
-                                                    videoId = entity.id,
-                                                    title = entity.title,
-                                                    artist = entity.subtitle,
-                                                    thumbnailUrl = entity.artworkUrl,
-                                                ),
-                                                QueueSource(entity.title, PlaybackSourceType.SEARCH),
-                                            )
-                                        }
-                                        EntityType.ALBUM, EntityType.ARTIST, EntityType.PLAYLIST, EntityType.OTHER -> {
-                                            viewModel.openDetail(
-                                                browseId = entity.id,
-                                                title = entity.title,
-                                                subtitle = entity.subtitle,
-                                                thumbnailUrl = entity.artworkUrl,
-                                            )
-                                        }
-                                    }
-                                },
-                                onHistoryRemove = viewModel::removeSearch,
-                                onHistoryClear = viewModel::clearSearchHistory,
-                                onTypeaheadLongPress = openSongMenu,
-                                contentPadding = listPadding,
-                                // Snug under the bar rather than a page's breathing
-                                // gap below it: the field is in the bar (see the bar's
-                                // accessory), so what comes next is the field's own
-                                // suggestions and filters, and a gap reads as a break.
-                                topPadding = topBarHeight() + 4.dp,
-                                showField = false,
-                                // The settings page's own two-state selector, so the
-                                // app has one look for "pick one of these".
-                                sourceSwitcher = {
-                                    SegmentedControl(
-                                        options = listOf(
-                                            stringResource(R.string.search_source_youtube),
-                                            stringResource(R.string.library),
-                                            stringResource(R.string.search_source_addons),
-                                        ),
-                                        selectedIndex = searchSource.ordinal,
-                                        onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
-                                    )
-                                },
-                                searchingLibrary = searchSource == SearchSource.LIBRARY,
-                                libraryResults = libraryResults,
-                                searchingAddons = searchSource == SearchSource.ADDONS,
-                                addonResults = addonResults,
-                                isBlocked = { song ->
-                                    val configId = SourceRegistry.parseTrackKey(song.videoId)?.first
-                                    !SourceRegistry.permitsForPlayback(configId, addonCeiling)
-                                },
-                                onBlockedSongClick = { song -> blockedAddonSong = song },
-                                addonHistory =viewModel.addonSearchHistory.collectAsStateWithLifecycle().value,
-                                onAddonHistoryClick = { term ->
-                                    viewModel.onQueryChange(term)
-                                    viewModel.submitSearch()
-                                },
-                                onAddonHistoryRemove = viewModel::removeAddonSearch,
-                                onAddonHistoryClear = viewModel::clearAddonSearchHistory,
-                                // The same queue opening the Local Music folder and
-                                // tapping the row there would give.
-                                onLibrarySongClick = { songs, index ->
-                                    playFrom(
-                                        songs,
-                                        index,
-                                        if (searchSource == SearchSource.ADDONS) {
-                                            QueueSource(
-                                                context.getString(R.string.search_source_addons),
-                                                PlaybackSourceType.BROWSE,
-                                                "addons:search",
-                                            )
-                                        } else {
-                                            QueueSource(
-                                                context.getString(R.string.local_music),
-                                                PlaybackSourceType.BROWSE,
-                                                "local:all",
-                                            )
-                                        },
-                                    )
-                                },
-                            )
+                            TAB_SEARCH -> searchPage()
                             else -> LibraryScreen(
                                 signedIn = signedIn,
                                 state = libraryState,
@@ -3792,6 +3826,7 @@ private fun BitChordApp(
                         is AppRoute.LibraryShowAll -> route.shelf.title
                         is AppRoute.ArtistShelf -> route.shelf.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
+                        is AppRoute.Search -> searchLabel
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
@@ -3842,7 +3877,8 @@ private fun BitChordApp(
                     modifier = Modifier.align(Alignment.TopCenter),
                     // Only on the Search tab itself, not on anything pushed over it.
                     accessory = if (
-                        selectedTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null
+                        route is AppRoute.Search ||
+                        (selectedTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null)
                     ) {
                         {
                             // The search field lives up here in the bar, beside the
@@ -3859,7 +3895,7 @@ private fun BitChordApp(
                             SearchField(
                                 query = query,
                                 onQueryChange = viewModel::onQueryChange,
-                                onSubmit = viewModel::submitSearch,
+                                onSubmit = submitSearchPage,
                                 focusRequester = searchFieldFocus,
                                 placeholder = org.jetbrains.compose.resources.stringResource(
                                     if (searchSource == SearchSource.LIBRARY) {
@@ -3870,6 +3906,17 @@ private fun BitChordApp(
                                         SharedRes.string.search_hint
                                     },
                                 ),
+                            )
+                        }
+                    } else if (route == null && detail == null && selectedMoodGenre == null) {
+                        {
+                            SearchPill(
+                                placeholder = org.jetbrains.compose.resources.stringResource(SharedRes.string.search_hint),
+                                onClick = {
+                                    viewModel.onQueryChange("")
+                                    searchFocusRequested = true
+                                    navigator.push(AppRoute.Search(""))
+                                },
                             )
                         }
                     } else null,

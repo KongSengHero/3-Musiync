@@ -41,6 +41,13 @@ sealed interface AppRoute {
     /** Find Your Mood's Show all: every mood and activity, as a grid. */
     data object Moods : AppRoute
 
+    /**
+     * The search page. An empty [query] is the entry page (history and
+     * suggestions); a non-empty one is a results page. Each submitted search
+     * is its own entry, so Back steps through searches in order.
+     */
+    data class Search(val query: String) : AppRoute
+
     /** One category of Settings, opened from its row on the main Settings page. */
     data class SettingsSection(val category: SettingsCategory) : AppRoute
 
