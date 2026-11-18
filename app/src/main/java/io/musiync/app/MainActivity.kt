@@ -335,7 +335,8 @@ import io.musiync.app.ui.player.LocalPlayerDock
 import io.musiync.app.ui.player.PlayerDock
 import io.musiync.app.ui.screens.DetailScreen
 import io.musiync.app.ui.screens.sortedForDetail
-import io.musiync.app.ui.screens.ExploreScreen
+import io.musiync.app.ui.explore.ExploreRows
+import io.musiync.app.ui.explore.ExploreScreen
 import io.musiync.app.ui.screens.LocalFolder
 import io.musiync.app.ui.screens.LocalFolderState
 import io.musiync.app.ui.screens.LocalFolderTab
@@ -975,6 +976,8 @@ private fun BitChordApp(
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val historyState by viewModel.history.collectAsStateWithLifecycle()
+    val exploreInput by viewModel.exploreInput.collectAsStateWithLifecycle()
+    val exploreRows = remember(exploreInput) { ExploreRows.build(exploreInput) }
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
@@ -3694,48 +3697,55 @@ private fun BitChordApp(
                                     }
                                 },
                             )
-                            TAB_EXPLORE -> selectedMoodGenre?.let { category ->
-                                MoodGenrePlaylistsScreen(
-                                    title = category.title,
-                                    state = moodGenreShelves,
-                                    listState = moodGenreListState,
-                                    onItemClick = { item ->
-                                        item.videoId?.let { videoId ->
-                                            playRadio(
-                                                Song(
-                                                    videoId = videoId,
-                                                    title = item.title,
-                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
-                                                    thumbnailUrl = item.thumbnailUrl,
-                                                    isVideo = item.isVideo,
-                                                ),
-                                                QueueSource(
-                                                    category.title,
-                                                    PlaybackSourceType.EXPLORE,
-                                                    category.browseId,
-                                                ),
-                                            )
-                                        } ?: item.browseId?.let { browseId ->
-                                            viewModel.openDetail(
-                                                browseId = browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                            )
-                                        }
-                                    },
-                                    onRetry = { viewModel.openMoodGenre(category) },
-                                    contentPadding = listPadding,
-                                )
-                            } ?: ExploreScreen(
-                                state = exploreState,
+                            TAB_EXPLORE -> ExploreScreen(
+                                rows = exploreRows,
+                                hero = ExploreRows.hero(exploreInput.topPicks),
+                                // a guest's library never loads, so it only counts when signed in
+                                loading = exploreRows.isEmpty() && (
+                                    homeState is UiState.Loading || historyState is UiState.Loading ||
+                                        (signedIn && libraryState is UiState.Loading)
+                                    ),
                                 listState = exploreListState,
-                                onCategoryClick = viewModel::openMoodGenre,
-                                onRetry = viewModel::loadExplore,
                                 refreshing = MainViewModel.Feed.EXPLORE in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
                                 pullState = explorePull,
                                 contentPadding = listPadding,
+                                // Home's handlers, with the queue credited to Explore
+                                onItemClick = { item, shelfTitle ->
+                                    val song = shelfSong(item)
+                                    val browseId = item.browseId
+                                    when {
+                                        song != null -> playRadio(
+                                            song,
+                                            QueueSource(shelfTitle, PlaybackSourceType.EXPLORE),
+                                        )
+                                        browseId != null -> viewModel.openDetail(
+                                            browseId = browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                        )
+                                    }
+                                },
+                                onItemLongPress = onShelfLongPress,
+                                onSongClick = { songs, index, title ->
+                                    playFrom(songs, index, QueueSource(title, PlaybackSourceType.EXPLORE))
+                                },
+                                onSongLongPress = { openSongMenu(it) },
+                                onTopPickClick = openTopPick,
+                                onTopPickLongPress = { pick ->
+                                    pick.browseId?.let { browseId ->
+                                        onShelfLongPress(
+                                            ShelfItem(
+                                                title = pick.title,
+                                                subtitle = pick.artistName.orEmpty(),
+                                                thumbnailUrl = pick.images.firstOrNull(),
+                                                videoId = null,
+                                                browseId = browseId,
+                                            ),
+                                        )
+                                    }
+                                },
                             )
                             TAB_STAR -> StarPlaceholder(contentPadding = listPadding)
                             else -> LibraryScreen(

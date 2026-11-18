@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,20 +31,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.musiync.app.ui.icons.SfIcons
 
-private val SectionLabelColor = Color.White.copy(alpha = 0.69f)
+// Mochy draws white text on black; BitChord has a light theme too, so text and highlights follow onBackground
+@Composable
+private fun onBackground(alpha: Float): Color = MaterialTheme.colorScheme.onBackground.copy(alpha = alpha)
 
 // pressing anything on Home shows a soft rounded box behind it instead of a square ripple
 private val SectionTapMargin = 12.dp
-private val SectionTitleHighlight = RoundedHighlight(cornerRadius = 100.dp)
-private val TrackRowHighlight = RoundedHighlight(cornerRadius = 22.dp, spillX = 8.dp)
+
+@Composable
+private fun themedHighlight(cornerRadius: Dp, spillX: Dp = 0.dp, spillY: Dp = 0.dp) =
+    RoundedHighlight(cornerRadius, spillX, spillY, onBackground(HighlightColor.alpha))
 
 /** for the cover cards: a little bigger than the card all round, cornered to match */
-val ExploreCardHighlight = RoundedHighlight(
+@Composable
+fun exploreCardHighlight(): RoundedHighlight = themedHighlight(
     cornerRadius = ExploreCardCornerRadius + 6.dp,
     spillX = 7.dp,
     spillY = 7.dp,
@@ -68,7 +75,7 @@ fun ExploreSectionTitle(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = null,
-                        indication = SectionTitleHighlight,
+                        indication = themedHighlight(cornerRadius = 100.dp),
                         onClick = onClick,
                     )
                 } else {
@@ -86,7 +93,7 @@ fun ExploreSectionTitle(
         Text(
             text = title,
             style = ExploreLabelStyle,
-            color = SectionLabelColor,
+            color = onBackground(0.69f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
@@ -96,7 +103,7 @@ fun ExploreSectionTitle(
             Icon(
                 imageVector = SfIcons.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.55f),
+                tint = onBackground(0.55f),
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -132,7 +139,7 @@ fun ExploreCoverCard(
         Text(
             text = title,
             style = ExploreCardTitleStyle,
-            color = Color.White.copy(alpha = 0.92f),
+            color = onBackground(0.92f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = if (circular) TextAlign.Center else TextAlign.Start,
@@ -142,7 +149,7 @@ fun ExploreCoverCard(
             Text(
                 text = subtitle,
                 style = ExploreCardSubtitleStyle,
-                color = Color.White.copy(alpha = 0.5f),
+                color = onBackground(0.5f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -167,7 +174,7 @@ fun ExploreTrackRow(
             .height(exploreRowHeight())
             .combinedClickable(
                 interactionSource = null,
-                indication = TrackRowHighlight,
+                indication = themedHighlight(cornerRadius = 22.dp, spillX = 8.dp),
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
@@ -193,7 +200,7 @@ fun ExploreTrackRow(
             Text(
                 text = title,
                 style = ExploreCardTitleStyle.copy(fontSize = 15.sp),
-                color = Color.White.copy(alpha = 0.92f),
+                color = onBackground(0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -201,7 +208,7 @@ fun ExploreTrackRow(
                 Text(
                     text = subtitle,
                     style = ExploreCardSubtitleStyle,
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = onBackground(0.5f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

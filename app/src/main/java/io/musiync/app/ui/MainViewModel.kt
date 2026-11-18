@@ -21,6 +21,8 @@ import io.musiync.app.data.model.ArtistRef
 import io.musiync.app.data.model.TopPick
 import io.musiync.app.data.stats.ListeningStats
 import io.musiync.app.data.stats.ReplayPeriod
+import io.musiync.app.data.stats.ReplaySummary
+import io.musiync.app.ui.explore.ExploreInput
 import android.util.Log
 import java.io.File
 import java.time.LocalDate
@@ -596,6 +598,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
+
+    /** This month's and all-time listening stats, for Explore's Speed dial and Most played. */
+    private val listeningSummaries =
+        MutableStateFlow<Pair<ReplaySummary?, ReplaySummary?>>(null to null)
+
+    private suspend fun reloadListeningSummaries() {
+        listeningSummaries.value =
+            runCatching { ListeningStats.summary(ReplayPeriod.THIS_MONTH) }.getOrNull() to
+                runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull()
+    }
+
+    /** Everything the Explore tab is built from; a guest's history and library are errors, so empty. */
+    val exploreInput: StateFlow<ExploreInput> = combine(
+        topPicks, home, history, library, listeningSummaries,
+    ) { picks, homeState, historyState, libraryState, summaries ->
+        val libraryData = (libraryState as? UiState.Success)?.data
+        ExploreInput(
+            topPicks = picks,
+            homeShelves = (homeState as? UiState.Success)?.data.orEmpty(),
+            history = (historyState as? UiState.Success)?.data.orEmpty(),
+            likedSongs = libraryData?.likedSongs.orEmpty(),
+            playlists = libraryData?.shelves?.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }?.items.orEmpty(),
+            // "Artists" is the title YtMusicRepository gives the library's artists feed (LIBRARY_FEEDS).
+            artists = libraryData?.shelves?.firstOrNull { it.title == "Artists" }?.items.orEmpty(),
+            speedDial = summaries.first?.songs.orEmpty().map { it.song },
+            mostPlayed = summaries.second?.songs.orEmpty().map { it.song },
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        ExploreInput(null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
+    )
 
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
@@ -1608,7 +1642,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when (feed) {
                 Feed.HOME -> refreshHome(identity)
-                Feed.EXPLORE -> fetchExplore()
+                // Explore is built from Home's feed, history, the library and local stats.
+                Feed.EXPLORE -> coroutineScope {
+                    launch { reloadListeningSummaries() }
+                    launch { refreshHome(identity) }
+                    if (_signedIn.value) {
+                        launch { fetchHistory(identity) }
+                        launch { fetchLibrary(identity) }
+                    }
+                }
                 Feed.LIBRARY -> fetchLibrary(identity)
             }
             _refreshing.value = _refreshing.value - feed
@@ -1617,15 +1659,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadExplore() {
         exploreRequested = true
-        _explore.value = UiState.Loading
-        viewModelScope.launch { fetchExplore() }
+        viewModelScope.launch { reloadListeningSummaries() }
+        // Home (and with it Top Picks) and the library already load at launch.
+        if (_history.value !is UiState.Success) loadHistory()
+        if (_library.value is UiState.Error) loadLibrary()
     }
 
     private var exploreRequested = false
 
     /** Call when the Explore tab becomes visible; loads it the first time. */
     fun onExploreShown() {
-        if (!exploreRequested) loadExplore()
+        if (!exploreRequested) loadExplore() else viewModelScope.launch { reloadListeningSummaries() }
     }
 
     private suspend fun fetchExplore() {
@@ -1982,16 +2026,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val identity = listenerKey()
         _history.value = UiState.Loading
-        viewModelScope.launch {
-            val next = YtMusicRepository.history().fold(
-                onSuccess = { songs ->
-                    if (songs.isEmpty()) UiState.Error(text(R.string.history_empty))
-                    else UiState.Success(songs)
-                },
-                onFailure = { UiState.Error(it.friendly()) },
-            )
-            if (identity == listenerKey()) _history.value = next
-        }
+        viewModelScope.launch { fetchHistory(identity) }
+    }
+
+    private suspend fun fetchHistory(identity: String?) {
+        val next = YtMusicRepository.history().fold(
+            onSuccess = { songs ->
+                if (songs.isEmpty()) UiState.Error(text(R.string.history_empty))
+                else UiState.Success(songs)
+            },
+            onFailure = { UiState.Error(it.friendly()) },
+        )
+        if (identity == listenerKey()) _history.value = next
     }
 
     /** Removes a track from the account's listening history via its feedback token. Optimistically removes it from the in-memory list on success; leaves the list untouched on failure. */

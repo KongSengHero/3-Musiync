@@ -1381,4 +1381,9 @@
     <string name="nav_bar_reset">Reset to default</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
+    <string name="explore_speed_dial">Speed dial</string>
+    <string name="explore_recently_played">Recently played</string>
+    <string name="explore_most_played">Most played</string>
+    <string name="explore_forgotten_favorites">Don\'t forget these songs</string>
+    <string name="explore_hero_listen">Listen</string>
 </resources>
