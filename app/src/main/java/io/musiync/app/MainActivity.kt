@@ -555,7 +555,11 @@ private fun BitChordApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(navTabs.first().id) }
     // A tab the user just switched off can be the one on screen.
     LaunchedEffect(navTabs) {
-        if (navTabs.none { it.id == selectedTab }) selectedTab = navTabs.first().id
+        if (navTabs.none { it.id == selectedTab }) {
+            selectedTab = navTabs.first().id
+            // An open mood/genre belongs to Explore, which may be the tab just switched off.
+            viewModel.closeMoodGenre()
+        }
     }
     // For jumps that force a tab: one switched off falls back to the first on the bar.
     val selectTab: (Int) -> Unit = { id ->
