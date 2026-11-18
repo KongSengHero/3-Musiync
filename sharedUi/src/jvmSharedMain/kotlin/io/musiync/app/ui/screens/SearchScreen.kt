@@ -17,7 +17,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import io.musiync.app.ui.components.PillSegmentedControl
-import io.musiync.app.ui.components.YouTubeResultCard
+import io.musiync.app.ui.components.ArtistTile
+import io.musiync.app.ui.components.CollectionTile
+import io.musiync.app.ui.components.SongCard
+import io.musiync.app.ui.components.VideoCard
+import io.musiync.app.ui.components.cardArtwork
+import io.musiync.app.ui.components.videoThumbnail
 import io.musiync.app.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -380,40 +385,90 @@ fun SearchScreen(
                                 )
                             }
                         }
-                        itemsIndexed(
-                            items = section.rows,
-                            key = { index, row ->
-                                when (row) {
-                                    is SearchResult.TopTrack -> "top_${row.song.videoId}_$index"
-                                    is SearchResult.Track -> "track_${row.song.videoId}_$index"
-                                    is SearchResult.Browse -> "browse_${row.item.browseId}_$index"
-                                }
-                            },
-                        ) { index, row ->
+                        // Project-Musiync's cards, one per kind: videos as YouTube
+                        // cards, songs as rows, albums, playlists and artists as tiles
+                        // two to a row, anything else as the plain row.
+                        val tiles = section.rows.filterIsInstance<SearchResult.Browse>()
+                            .filter { it.item.type != BrowseType.OTHER }
+                        section.rows.forEachIndexed { index, row ->
                             when (row) {
                                 is SearchResult.TopTrack -> Unit
-                                // YouTube's video card, after Project-Musiync's search page.
-                                is SearchResult.Track -> YouTubeResultCard(
-                                    song = row.song,
-                                    onClick = {
-                                        onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
-                                    },
-                                    onLongPress = { onSongLongPress(row.song) },
-                                    onSwipeToQueue = { onSongSwipe(row.song) },
-                                    isCurrent = isCurrentRow(row.song),
-                                )
-                                is SearchResult.Browse -> BrowseRow(
-                                    item = row.item,
-                                    onClick = { onBrowseClick(row.item) },
-                                    onLongPress = onBrowseLongPress?.let { { it(row.item) } },
-                                )
+                                is SearchResult.Track -> item(key = "track_${row.song.videoId}_$index") {
+                                    val song = row.song
+                                    val play = { onSongClick(tracks, tracks.indexOf(song).coerceAtLeast(0)) }
+                                    if (song.isVideo) {
+                                        VideoCard(
+                                            title = song.title,
+                                            channel = song.artist,
+                                            meta = "",
+                                            thumbnailUrl = videoThumbnail(song.videoId, song.thumbnailUrl),
+                                            avatarUrl = null,
+                                            durationText = song.durationText,
+                                            onClick = play,
+                                            onLongPress = { onSongLongPress(song) },
+                                            onSwipeToQueue = { onSongSwipe(song) },
+                                            isCurrent = isCurrentRow(song),
+                                        )
+                                    } else {
+                                        SongCard(
+                                            title = song.title,
+                                            subtitle = listOfNotNull(
+                                                song.artist.takeIf { it.isNotBlank() },
+                                                song.albumName?.takeIf { it.isNotBlank() },
+                                            ).joinToString(" ~ "),
+                                            thumbnailUrl = cardArtwork(song.thumbnailUrl),
+                                            durationText = song.durationText,
+                                            onClick = play,
+                                            onLongPress = { onSongLongPress(song) },
+                                            onSwipeToQueue = { onSongSwipe(song) },
+                                            isCurrent = isCurrentRow(song),
+                                        )
+                                    }
+                                }
+                                is SearchResult.Browse -> if (row.item.type == BrowseType.OTHER) {
+                                    item(key = "browse_${row.item.browseId}_$index") {
+                                        BrowseRow(
+                                            item = row.item,
+                                            onClick = { onBrowseClick(row.item) },
+                                            onLongPress = onBrowseLongPress?.let { { it(row.item) } },
+                                        )
+                                    }
+                                }
+                                else Unit
                             }
-                            if (index < section.rows.lastIndex && row !is SearchResult.Track) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outline,
-                                )
+                        }
+                        tiles.chunked(2).forEachIndexed { pairIndex, pair ->
+                            item(key = "tiles_${section.title}_${pair.first().item.browseId}_$pairIndex") {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                                ) {
+                                    pair.forEach { tile ->
+                                        val item = tile.item
+                                        val open = { onBrowseClick(item) }
+                                        val hold = onBrowseLongPress?.let { { it(item) } }
+                                        if (item.type == BrowseType.ARTIST) {
+                                            ArtistTile(
+                                                name = item.title,
+                                                subtitle = item.subtitle,
+                                                thumbnailUrl = cardArtwork(item.thumbnailUrl),
+                                                onClick = open,
+                                                onLongPress = hold,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            CollectionTile(
+                                                title = item.title,
+                                                subtitle = item.subtitle,
+                                                thumbnailUrl = cardArtwork(item.thumbnailUrl),
+                                                onClick = open,
+                                                onLongPress = hold,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
