@@ -178,6 +178,9 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    /** Words searched on YouTube, newest first; listed before the tapped results. */
+    queryHistory: List<String> = emptyList(),
+    onQueryHistoryRemove: (String) -> Unit = {},
     /** False when the caller shows the YouTube filters itself (the app's top bar). */
     showFilters: Boolean = true,
 ) {
@@ -328,11 +331,17 @@ fun SearchScreen(
                         )
                     }
                 }
-                results == null -> if (history.isEmpty()) {
+                results == null -> if (history.isEmpty() && queryHistory.isEmpty()) {
                     item { MessageState(stringResource(Res.string.search_empty)) }
                 } else {
                     recentSearches(
                         history = history,
+                        terms = queryHistory,
+                        onTermClick = { term ->
+                            onSuggestionClick(term)
+                            focusManager.clearFocus()
+                        },
+                        onTermRemove = onQueryHistoryRemove,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         onClick = onHistoryClick,
@@ -874,6 +883,10 @@ private fun TypeaheadSongRow(
  */
 private fun LazyListScope.recentSearches(
     history: List<SearchHistoryEntity>,
+    /** The words searched, listed above the results that were tapped. */
+    terms: List<String>,
+    onTermClick: (String) -> Unit,
+    onTermRemove: (String) -> Unit,
     currentSong: Song?,
     isPlaying: Boolean,
     onClick: (SearchHistoryEntity) -> Unit,
@@ -905,6 +918,9 @@ private fun LazyListScope.recentSearches(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
+    }
+    items(terms, key = { "recent-term:$it" }) { term ->
+        RecentTermRow(term, onClick = { onTermClick(term) }, onRemove = { onTermRemove(term) })
     }
     items(history, key = { "recent:${it.id}" }) { entity ->
         // A recent track gets the same menu and swipe as a result row, so it can
@@ -955,42 +971,49 @@ private fun LazyListScope.recentAddonSearches(
         }
     }
     items(history, key = { "addon-recent:$it" }) { term ->
-        Row(
+        RecentTermRow(term, onClick = { onClick(term) }, onRemove = { onRemove(term) })
+    }
+}
+
+
+/** One searched word: the clock, the words, and an ✕ to forget them. */
+@Composable
+private fun RecentTermRow(term: String, onClick: () -> Unit, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = PAGE_GUTTER, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Rounded.History,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = term,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onClick(term) }
-                .padding(start = PAGE_GUTTER, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Rounded.History,
-                contentDescription = null,
+                Icons.Rounded.Close,
+                contentDescription = stringResource(Res.string.recent_search_remove, term),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = term,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onRemove(term) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = stringResource(Res.string.recent_search_remove, term),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
     }
 }

@@ -240,6 +240,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeAddonSearch(query: String) = SearchHistory.removeAddonQuery(query)
 
+    val queryHistory: StateFlow<List<String>> = SearchHistory.queryRecent
+
+    fun removeQuerySearch(query: String) = SearchHistory.removeQuery(query)
+
     fun clearAddonSearchHistory() = SearchHistory.clearAddonQueries()
 
     /** Every track in the Local Music folder, read when the Library source is picked. */
@@ -2208,6 +2212,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runAddonSearch(q)
             return
         }
+        SearchHistory.recordQuery(q)
         runSearch(anonymous = false)
     }
 

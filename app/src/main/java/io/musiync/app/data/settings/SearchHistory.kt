@@ -46,6 +46,24 @@ object SearchHistory {
      */
     val addonRecent: StateFlow<List<String>> = _addonRecent.asStateFlow()
 
+    private val _queryRecent = MutableStateFlow<List<String>>(emptyList())
+
+    /** The words searched on YouTube, most recent first; shown above [recent]. */
+    val queryRecent: StateFlow<List<String>> = _queryRecent.asStateFlow()
+
+    fun recordQuery(query: String) {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        saveQueries((listOf(text) + _queryRecent.value.filterNot { it.equals(text, ignoreCase = true) }).take(MAX_ENTRIES))
+    }
+
+    fun removeQuery(query: String) = saveQueries(_queryRecent.value.filterNot { it == query })
+
+    private fun saveQueries(value: List<String>) {
+        _queryRecent.value = value
+        prefs.edit().putString(KEY_QUERY_HISTORY, json.encodeToString(addonSerializer, value)).apply()
+    }
+
     fun recordAddonQuery(query: String) {
         val text = query.trim()
         if (text.isEmpty()) return
@@ -82,6 +100,9 @@ object SearchHistory {
         _addonRecent.value = runCatching {
             json.decodeFromString(addonSerializer, prefs.getString(KEY_ADDON_HISTORY, null) ?: "[]")
         }.getOrDefault(emptyList())
+        _queryRecent.value = runCatching {
+            json.decodeFromString(addonSerializer, prefs.getString(KEY_QUERY_HISTORY, null) ?: "[]")
+        }.getOrDefault(emptyList())
     }
 
     /**
@@ -97,7 +118,11 @@ object SearchHistory {
         save(_recent.value.filterNot { it.id.equals(id, ignoreCase = true) })
     }
 
-    fun clear() = save(emptyList())
+    /** Clears the searched words and the tapped results together: one "Clear". */
+    fun clear() {
+        save(emptyList())
+        saveQueries(emptyList())
+    }
 
     private fun save(value: List<SearchHistoryEntity>) {
         _recent.value = value
@@ -106,4 +131,5 @@ object SearchHistory {
 
     private const val KEY_HISTORY = "search_history"
     private const val KEY_ADDON_HISTORY = "addon_search_history"
+    private const val KEY_QUERY_HISTORY = "search_query_history"
 }

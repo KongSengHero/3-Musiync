@@ -3084,6 +3084,8 @@ private fun BitChordApp(
                             // Suggestions land in search history via searchFor → recordSearch.
                             // History items (onHistoryClick) navigate/play without re-logging.
                             onSuggestionClick = searchForPage,
+                            queryHistory = viewModel.queryHistory.collectAsStateWithLifecycle().value,
+                            onQueryHistoryRemove = viewModel::removeQuerySearch,
                             onHistoryClick = { entity ->
                                 // Tap a history entity: navigate to it or play it directly.
                                 // Do NOT recordEntity here — tapping an existing history item
