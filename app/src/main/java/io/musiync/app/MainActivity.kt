@@ -337,6 +337,7 @@ import io.musiync.app.ui.screens.DetailScreen
 import io.musiync.app.ui.screens.sortedForDetail
 import io.musiync.app.ui.explore.ExploreRows
 import io.musiync.app.ui.explore.ExploreScreen
+import io.musiync.app.ui.explore.rememberRevealSeenState
 import io.musiync.app.ui.screens.LocalFolder
 import io.musiync.app.ui.screens.LocalFolderState
 import io.musiync.app.ui.screens.LocalFolderTab
@@ -1253,6 +1254,8 @@ private fun BitChordApp(
 
     val homeListState = rememberLazyListState()
     val exploreListState = rememberLazyListState()
+    // kept out here so a tab switch or a pushed page doesn't replay every Explore reveal
+    val exploreRevealSeen = rememberRevealSeenState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
@@ -3693,6 +3696,7 @@ private fun BitChordApp(
                                 heroLoading = topPicksLoading,
                                 listState = exploreListState,
                                 refreshing = MainViewModel.Feed.EXPLORE in refreshing,
+                                revealSeen = exploreRevealSeen,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
                                 pullState = explorePull,
                                 contentPadding = listPadding,

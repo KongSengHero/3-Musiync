@@ -56,9 +56,11 @@ fun ExploreScreen(
     modifier: Modifier = Modifier,
     /** Top Picks still building: the hero keeps its bones even once other rows are in. */
     heroLoading: Boolean = false,
+    /** Which reveals already played; pass one remembered above the tab to keep it across tab switches. */
+    revealSeen: RevealSeenState = rememberRevealSeenState(),
 ) {
     val heroHeightPx = with(LocalDensity.current) { exploreHeroHeight().toPx() }
-    val seen = rememberRevealSeenState()
+    val seen = revealSeen
     val listenLabel = stringResource(R.string.explore_hero_listen)
     // the hero's callbacks index into this same list
     val slides = remember(hero, listenLabel) { hero.map { it.toSlide(listenLabel) } }
