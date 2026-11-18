@@ -42,6 +42,7 @@ fun YouTubeHomeScreen(
     onChip: (FeedChip) -> Unit,
     onVideoClick: (FeedVideo) -> Unit,
     onVideoLongPress: (FeedVideo) -> Unit,
+    onChannelClick: (FeedVideo) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
     currentVideoId: String? = null,
@@ -81,6 +82,7 @@ fun YouTubeHomeScreen(
                         isCurrent = video.videoId == currentVideoId,
                         onClick = { onVideoClick(video) },
                         onLongPress = { onVideoLongPress(video) },
+                        onChannelClick = video.channelId?.let { { onChannelClick(video) } },
                     )
                 }
                 if (loadingMore) songListSkeleton(count = 2, keyPrefix = "skeleton:yt-home:more")

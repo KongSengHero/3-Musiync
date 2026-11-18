@@ -178,6 +178,8 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    /** A video card's avatar or channel name: (channel id, name). */
+    onChannelClick: (String, String) -> Unit = { _, _ -> },
     /** Words searched on YouTube, newest first; listed before the tapped results. */
     queryHistory: List<String> = emptyList(),
     onQueryHistoryRemove: (String) -> Unit = {},
@@ -421,6 +423,8 @@ fun SearchScreen(
                                             onLongPress = { onSongLongPress(song) },
                                             onSwipeToQueue = { onSongSwipe(song) },
                                             isCurrent = isCurrentRow(song),
+                                            onChannelClick = song.artistId?.takeIf { it.startsWith("UC") }
+                                                ?.let { id -> { onChannelClick(id, song.artist) } },
                                         )
                                     } else {
                                         SongCard(

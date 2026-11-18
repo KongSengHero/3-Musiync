@@ -76,7 +76,10 @@ fun VideoCard(
     isCurrent: Boolean = false,
     onLongPress: (() -> Unit)? = null,
     onSwipeToQueue: (() -> Unit)? = null,
+    /** Opens the uploader's channel from the avatar or the channel's name. */
+    onChannelClick: (() -> Unit)? = null,
 ) {
+    val toChannel = if (onChannelClick != null) Modifier.clickable(onClick = onChannelClick) else Modifier
     SwipeToQueueBox(onSwipeToQueue = onSwipeToQueue, modifier = modifier) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -130,7 +133,8 @@ fun VideoCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .then(toChannel),
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
@@ -140,7 +144,7 @@ fun VideoCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    DimLine(channel, TextXs, 0.7f)
+                    Box(toChannel) { DimLine(channel, TextXs, 0.7f) }
                     if (meta.isNotBlank()) DimLine(meta, TextXs, 0.7f)
                 }
                 MoreDots(onLongPress)

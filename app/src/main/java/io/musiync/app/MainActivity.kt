@@ -356,6 +356,10 @@ import io.musiync.app.ui.screens.HomeScreen
 import io.musiync.app.ui.screens.LibraryGridPage
 import io.musiync.app.ui.screens.LibraryScreen
 import io.musiync.app.ui.screens.SearchScreen
+import io.musiync.app.ui.screens.ChannelActions
+import io.musiync.app.ui.screens.ChannelScreen
+import io.musiync.app.data.innertube.Innertube
+import io.musiync.app.data.innertube.YouTubeChannelParser
 import io.musiync.app.playback.MusicOnlyPlayback
 import io.musiync.app.ui.screens.YouTubeHomeScreen
 import io.musiync.app.data.innertube.FeedVideo
@@ -2487,6 +2491,50 @@ private fun BitChordApp(
     // under the status bar inset, and that inset varies by device and by window,
     // so a fixed number only ever lines up on the one device it was picked on.
     // See [topBarContentPadding].
+    // A youtube.com video (Home feed, channel page) plays as a video: held so
+    // "prefer music only" doesn't trade it for an audio version. The player's
+    // own switch still turns it into audio.
+    val playYouTubeVideo: (FeedVideo) -> Unit = { video ->
+        MusicOnlyPlayback.keep(video.videoId)
+        playRadio(video.asSong(), QueueSource(video.channel.ifBlank { video.title }, PlaybackSourceType.HOME))
+    }
+    val openChannel: (String, String) -> Unit = { id, title -> navigator.push(AppRoute.Channel(id, title)) }
+    val channelActions = ChannelActions(
+        load = { id, params ->
+            withContext(Dispatchers.IO) {
+                runCatching { YouTubeChannelParser.parse(Innertube.youtubeChannel(id, params)) }.getOrNull()
+            }
+        },
+        loadMore = { token ->
+            withContext(Dispatchers.IO) {
+                runCatching { YouTubeChannelParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
+            }
+        },
+        subscribe = { id, want ->
+            withContext(Dispatchers.IO) { runCatching { Innertube.youtubeSubscribe(id, want) }.isSuccess }
+        },
+        onVideo = playYouTubeVideo,
+        onVideoMore = { video -> openSongMenu(video.asSong()) },
+        onShort = { id, title ->
+            playYouTubeVideo(
+                FeedVideo(
+                    videoId = id, title = title, channel = "", channelAvatarUrl = null,
+                    thumbnailUrl = null, durationText = null, viewsText = null, publishedText = null, isLive = false,
+                ),
+            )
+        },
+        onPlaylist = { list ->
+            viewModel.openDetail(
+                browseId = "VL" + list.playlistId,
+                title = list.title,
+                subtitle = list.subtitle,
+                thumbnailUrl = list.thumbnailUrl,
+                type = if (list.isAlbum) BrowseType.ALBUM else BrowseType.PLAYLIST,
+            )
+        },
+        onChannel = openChannel,
+    )
+
     val listPadding = PaddingValues(
         top = topBarContentPadding(),
         bottom = if (player.song != null) 210.dp else 140.dp,
@@ -3085,6 +3133,7 @@ private fun BitChordApp(
                             // History items (onHistoryClick) navigate/play without re-logging.
                             onSuggestionClick = searchForPage,
                             queryHistory = viewModel.queryHistory.collectAsStateWithLifecycle().value,
+                            onChannelClick = openChannel,
                             onQueryHistoryRemove = viewModel::removeQuerySearch,
                             onHistoryClick = { entity ->
                                 // Tap a history entity: navigate to it or play it directly.
@@ -3595,6 +3644,12 @@ private fun BitChordApp(
                                     null
                                 },
                             )
+                        } else if (pageRoute is AppRoute.Channel) {
+                            ChannelScreen(
+                                channelId = pageRoute.channelId,
+                                actions = channelActions,
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute is AppRoute.Search) {
                             // A fresh page starts clean; a results page runs its
                             // query again if the view model has moved on (Back
@@ -3629,14 +3684,6 @@ private fun BitChordApp(
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
                             TAB_HOME -> if (youtubeFeed !is MainViewModel.YouTubeFeedState.Unavailable) {
                                 val ready = youtubeFeed as? MainViewModel.YouTubeFeedState.Ready
-                                fun asSong(video: FeedVideo) = io.musiync.app.data.model.Song(
-                                    videoId = video.videoId,
-                                    title = video.title,
-                                    artist = video.channel,
-                                    thumbnailUrl = video.thumbnailUrl,
-                                    durationText = video.durationText,
-                                    isVideo = true,
-                                )
                                 YouTubeHomeScreen(
                                     videos = ready?.videos.orEmpty(),
                                     chips = ready?.chips.orEmpty(),
@@ -3649,14 +3696,9 @@ private fun BitChordApp(
                                     onRefresh = { viewModel.loadYouTubeFeed() },
                                     pullState = homePull,
                                     onChip = { chip -> viewModel.loadYouTubeFeed(chip) },
-                                    onVideoClick = { video ->
-                                        // Video first: held as a video so "prefer music only"
-                                        // doesn't trade it for an audio version. The player's
-                                        // own switch still turns it into audio.
-                                        MusicOnlyPlayback.keep(video.videoId)
-                                        playRadio(asSong(video), QueueSource(video.channel, PlaybackSourceType.HOME))
-                                    },
-                                    onVideoLongPress = { video -> openSongMenu(asSong(video)) },
+                                    onVideoClick = playYouTubeVideo,
+                                    onVideoLongPress = { video -> openSongMenu(video.asSong()) },
+                                    onChannelClick = { video -> video.channelId?.let { openChannel(it, video.channel) } },
                                     onLoadMore = viewModel::loadMoreYouTubeFeed,
                                     currentVideoId = player.song?.videoId,
                                 )
@@ -3906,6 +3948,7 @@ private fun BitChordApp(
                         is AppRoute.ArtistShelf -> route.shelf.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
                         is AppRoute.Search -> searchLabel
+                        is AppRoute.Channel -> route.title
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
@@ -6429,3 +6472,13 @@ private val TAB_HOME = NavTab.HomeFeed.id
 private val TAB_EXPLORE = NavTab.Explore.id
 private val TAB_LIBRARY = NavTab.Library.id
 private val TAB_STAR = NavTab.Star.id
+
+/** A youtube.com video as the player's song: the channel as its artist, flagged a video. */
+private fun FeedVideo.asSong() = Song(
+    videoId = videoId,
+    title = title,
+    artist = channel,
+    thumbnailUrl = thumbnailUrl,
+    durationText = durationText,
+    isVideo = true,
+)

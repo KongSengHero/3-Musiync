@@ -48,6 +48,9 @@ sealed interface AppRoute {
      */
     data class Search(val query: String) : AppRoute
 
+    /** A youtube.com channel page; [title] names it in the bar until the page has loaded. */
+    data class Channel(val channelId: String, val title: String) : AppRoute
+
     /** One category of Settings, opened from its row on the main Settings page. */
     data class SettingsSection(val category: SettingsCategory) : AppRoute
 
