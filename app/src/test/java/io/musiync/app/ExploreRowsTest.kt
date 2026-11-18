@@ -1,5 +1,6 @@
 package io.musiync.app
 
+import io.musiync.app.data.YtMusicRepository
 import io.musiync.app.data.model.HomeShelf
 import io.musiync.app.data.model.ShelfItem
 import io.musiync.app.data.model.ShelfLayout
@@ -106,6 +107,14 @@ class ExploreRowsTest {
         val rows = ExploreRows.build(input(homeShelves = shelves))
         assertEquals(ExploreRows.MAX_YOUTUBE_ROWS, rows.size)
         assertEquals("S1", (rows.first() as ExploreRow.Cards).title)
+    }
+
+    @Test
+    fun recentsShelfIsDroppedAndDoesNotUseAYouTubeSlot() {
+        val shelves = listOf(HomeShelf(YtMusicRepository.RECENT_TITLE, items(1..2))) +
+            (1..ExploreRows.MAX_YOUTUBE_ROWS).map { HomeShelf("S$it", items(1..2)) }
+        val rows = ExploreRows.build(input(homeShelves = shelves))
+        assertEquals((1..ExploreRows.MAX_YOUTUBE_ROWS).map { "S$it" }, rows.map { (it as ExploreRow.Cards).title })
     }
 
     @Test

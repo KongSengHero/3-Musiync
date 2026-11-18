@@ -1,5 +1,6 @@
 package io.musiync.app.ui.explore
 
+import io.musiync.app.data.YtMusicRepository
 import io.musiync.app.data.model.HomeShelf
 import io.musiync.app.data.model.ShelfItem
 import io.musiync.app.data.model.ShelfLayout
@@ -69,7 +70,8 @@ object ExploreRows {
         tracks("history", ExploreKind.HISTORY, input.history.drop(MAX_ITEMS))
         cards("artists", ExploreKind.ARTISTS, input.artists, circular = true)
         input.homeShelves
-            .filter { it.layout != ShelfLayout.VIDEO && it.items.isNotEmpty() }
+            // Home's Recents shelf repeats the history Explore already shows as Recently played.
+            .filter { it.layout != ShelfLayout.VIDEO && it.items.isNotEmpty() && it.title != YtMusicRepository.RECENT_TITLE }
             .take(MAX_YOUTUBE_ROWS)
             .forEachIndexed { index, shelf -> cards("youtube_$index", ExploreKind.YOUTUBE, shelf.items, title = shelf.title) }
         cards("your_playlists", ExploreKind.YOUR_PLAYLISTS, input.playlists)
