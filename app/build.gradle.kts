@@ -211,6 +211,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        // Compress the .so files inside the APK (about 34 MB of them, mostly
+        // ONNX Runtime). The file to sideload shrinks a lot; the cost is that
+        // install unpacks them to disk instead of mapping them from the APK.
+        jniLibs { useLegacyPackaging = true }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"

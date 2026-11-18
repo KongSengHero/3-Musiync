@@ -63,6 +63,8 @@ fun PillSegmentedControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** Replaces the flat track fill (clip included), e.g. the app's liquid glass surface. */
+    track: Modifier? = null,
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -79,8 +81,7 @@ fun PillSegmentedControl(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(TrackShape)
-            .background(trackColor),
+            .then(track ?: Modifier.clip(TrackShape).background(trackColor)),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }

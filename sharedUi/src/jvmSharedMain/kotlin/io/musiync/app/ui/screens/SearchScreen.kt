@@ -17,6 +17,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import io.musiync.app.ui.components.PillSegmentedControl
+import io.musiync.app.ui.components.YouTubeResultCard
 import io.musiync.app.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -172,6 +173,8 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    /** False when the caller shows the YouTube filters itself (the app's top bar). */
+    showFilters: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -257,7 +260,7 @@ fun SearchScreen(
             // They are YouTube's categories, so the Library source has none.
             // The same selector as the sources above it and a folder's tabs, so
             // the app has one look for "pick one of these".
-            if (results != null && !suggesting && !searchingLibrary && !searchingAddons) {
+            if (showFilters && results != null && !suggesting && !searchingLibrary && !searchingAddons) {
                 PillSegmentedControl(
                     options = SearchFilter.entries.map { it.label },
                     selectedIndex = filter.ordinal,
@@ -382,7 +385,8 @@ fun SearchScreen(
                         ) { index, row ->
                             when (row) {
                                 is SearchResult.TopTrack -> Unit
-                                is SearchResult.Track -> SongRow(
+                                // YouTube's video card, after Project-Musiync's search page.
+                                is SearchResult.Track -> YouTubeResultCard(
                                     song = row.song,
                                     onClick = {
                                         onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
@@ -390,8 +394,6 @@ fun SearchScreen(
                                     onLongPress = { onSongLongPress(row.song) },
                                     onSwipeToQueue = { onSongSwipe(row.song) },
                                     isCurrent = isCurrentRow(row.song),
-                                    isPlaying = isPlaying && isCurrentRow(row.song),
-                                    searchPlayingStyle = true,
                                 )
                                 is SearchResult.Browse -> BrowseRow(
                                     item = row.item,
@@ -399,7 +401,7 @@ fun SearchScreen(
                                     onLongPress = onBrowseLongPress?.let { { it(row.item) } },
                                 )
                             }
-                            if (index < section.rows.lastIndex) {
+                            if (index < section.rows.lastIndex && row !is SearchResult.Track) {
                                 HorizontalDivider(
                                     modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
                                     thickness = 0.5.dp,

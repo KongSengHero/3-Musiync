@@ -179,6 +179,8 @@ fun FrostedTopBar(
      * With [onBack] set it starts after the back button instead.
      */
     accessory: (@Composable () -> Unit)? = null,
+    /** A row under the bar, inside its chrome so glass can sample the page — Search's chips. */
+    belowBar: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -347,6 +349,9 @@ fun FrostedTopBar(
                 }
             }
         }
+        if (belowBar != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = BAR_GUTTER, vertical = 4.dp)) { belowBar() }
+        }
         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
         RefreshPuck(refreshing = refreshing, pullFraction = pullFraction)
     }
@@ -494,6 +499,18 @@ private fun Modifier.artworkActionEdgePadding(): Modifier = layout { measurable,
     layout(width, placeable.height) {
         placeable.placeRelative(edgePadding, 0)
     }
+}
+
+/**
+ * The glass track for a [io.musiync.app.ui.components.PillSegmentedControl] in
+ * the bar, matching [AccessoryPill]; null (the control's own flat fill) with
+ * Liquid Glass off.
+ */
+@Composable
+fun glassChipTrack(): Modifier? {
+    if (!(LocalLiquidGlassEnabled.current && isGlassSupported())) return null
+    val shape = remember { SquirclePillShape() }
+    return artworkPageSurface(shape = shape, hazeState = null)
 }
 
 /** The navbar's exact material choice, reusable by every floating top control. */

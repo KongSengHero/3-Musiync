@@ -264,6 +264,8 @@ import io.musiync.app.ui.components.FloatingBottomBar
 import io.musiync.app.ui.components.GlassNavBar
 import io.musiync.app.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import io.musiync.app.ui.components.FrostedTopBar
+import io.musiync.app.ui.components.PillSegmentedControl
+import io.musiync.app.ui.components.glassChipTrack
 import io.musiync.app.ui.components.LastfmLoginAlert
 import io.musiync.app.ui.components.LocalAppBackdrop
 import io.musiync.app.ui.components.LocalLiquidGlassEnabled
@@ -913,6 +915,8 @@ private fun BitChordApp(
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
+    // Height of the chip rows under the search bar; see the bar's belowBar.
+    var searchChipsHeight by remember { mutableStateOf(0.dp) }
     // Every submitted search is a page of its own. From the entry page the
     // entry page is replaced, so one Back leaves search instead of landing
     // on an empty field.
@@ -3109,21 +3113,11 @@ private fun BitChordApp(
                             // gap below it: the field is in the bar (see the bar's
                             // accessory), so what comes next is the field's own
                             // suggestions and filters, and a gap reads as a break.
-                            topPadding = topBarHeight() + 4.dp,
+                            // The source and filter chips are in the bar too (its
+                            // belowBar row), so the page starts under them.
+                            topPadding = topBarHeight() + 4.dp + searchChipsHeight,
                             showField = false,
-                            // The settings page's own two-state selector, so the
-                            // app has one look for "pick one of these".
-                            sourceSwitcher = {
-                                SegmentedControl(
-                                    options = listOf(
-                                        stringResource(R.string.search_source_youtube),
-                                        stringResource(R.string.library),
-                                        stringResource(R.string.search_source_addons),
-                                    ),
-                                    selectedIndex = searchSource.ordinal,
-                                    onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
-                                )
-                            },
+                            showFilters = false,
                             searchingLibrary = searchSource == SearchSource.LIBRARY,
                             libraryResults = libraryResults,
                             searchingAddons = searchSource == SearchSource.ADDONS,
@@ -3955,6 +3949,47 @@ private fun BitChordApp(
                                     navigator.push(AppRoute.Search(""))
                                 },
                             )
+                        }
+                    } else null,
+                    // Search's source switcher and YouTube filters ride in the
+                    // bar, under the field, so Liquid Glass can sample the
+                    // results scrolling beneath them like the field's pill.
+                    belowBar = if (route is AppRoute.Search) {
+                        {
+                            val density = LocalDensity.current
+                            val showSources = query.isEmpty()
+                            val showFilters = results != null && searchSource == SearchSource.YOUTUBE &&
+                                searchSuggestions.isEmpty()
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.onSizeChanged {
+                                    // The row's own 4dp padding each side comes with any chips.
+                                    searchChipsHeight = with(density) { it.height.toDp() }
+                                        .let { h -> if (h > 0.dp) h + 8.dp else 0.dp }
+                                },
+                            ) {
+                                val track = glassChipTrack()
+                                if (showSources) {
+                                    PillSegmentedControl(
+                                        options = listOf(
+                                            stringResource(R.string.search_source_youtube),
+                                            stringResource(R.string.library),
+                                            stringResource(R.string.search_source_addons),
+                                        ),
+                                        selectedIndex = searchSource.ordinal,
+                                        onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
+                                        track = track,
+                                    )
+                                }
+                                if (showFilters) {
+                                    PillSegmentedControl(
+                                        options = SearchFilter.entries.map { it.label },
+                                        selectedIndex = filter.ordinal,
+                                        onSelect = { viewModel.onFilterChange(SearchFilter.entries[it]) },
+                                        track = track,
+                                    )
+                                }
+                            }
                         }
                     } else null,
                     actions = {
