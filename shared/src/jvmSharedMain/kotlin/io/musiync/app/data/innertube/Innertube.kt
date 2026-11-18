@@ -98,6 +98,11 @@ object Innertube {
     private const val WEB_REMIX_VERSION = "1.20250101.01.00"
     private const val WEB_REMIX_CLIENT_ID = "67"
 
+    /** youtube.com's own web client, for the Home feed — see [youtubeBrowse]. */
+    private const val YOUTUBE_BASE = "https://www.youtube.com/youtubei/v1"
+    private const val WEB_CLIENT_ID = "1"
+    private const val WEB_VERSION = "2.20250101.00.00"
+
     private const val TAG = "BitChord"
 
     /** Session cookie captured by the login WebView; null = browse as guest. */
@@ -544,6 +549,20 @@ object Innertube {
         // form is still honoured; both are sent so either is enough.
         query = mapOf("ctoken" to token, "continuation" to token, "type" to "next"),
     ) {
+        put("continuation", token)
+    }
+
+    /**
+     * A youtube.com browse page as the web client sees it — `FEwhat_to_watch`
+     * is the Home feed, YouTube's own recommendations for the signed-in account.
+     * Read with [YouTubeFeedParser].
+     */
+    suspend fun youtubeBrowse(browseId: String): JsonObject = postYoutube("browse") {
+        put("browseId", browseId)
+    }
+
+    /** The next page of a youtube.com feed, or a chip's feed: both are continuations. */
+    suspend fun youtubeContinuation(token: String): JsonObject = postYoutube("browse") {
         put("continuation", token)
     }
 
@@ -1183,6 +1202,55 @@ object Innertube {
                 ?.get("visitorData")?.jsonPrimitive?.content
         }
         return response
+    }
+
+    /**
+     * [postMusic] for www.youtube.com: the WEB client, the same cookie and
+     * account, signed for the YouTube origin. No `onBehalfOfUser`: that id is
+     * read from the Music shell, and one Google cannot tie to the request is a 401.
+     */
+    private suspend fun postYoutube(
+        endpoint: String,
+        bodyExtras: JsonObjectBuilder.() -> Unit,
+    ): JsonObject {
+        if (cookie != null) ensureSessionScope()
+        val session = scope
+        return withRetry {
+            client.post("$YOUTUBE_BASE/$endpoint") {
+                contentType(ContentType.Application.Json)
+                parameter("prettyPrint", "false")
+                parameter("hl", currentLanguage)
+                header("Accept-Language", acceptLanguageHeader)
+                header("X-Origin", YOUTUBE_ORIGIN)
+                header("Origin", YOUTUBE_ORIGIN)
+                header("Referer", "$YOUTUBE_ORIGIN/")
+                header("X-YouTube-Client-Name", WEB_CLIENT_ID)
+                header("X-YouTube-Client-Version", WEB_VERSION)
+                visitorData?.let { header("X-Goog-Visitor-Id", it) }
+                cookie?.let { c ->
+                    header("Cookie", c)
+                    header("X-Goog-AuthUser", authUserFor(session))
+                    pageIdFor(session)?.let { header("X-Goog-PageId", it) }
+                    sapisidFrom(c)?.let { header("Authorization", sapisidHash(it, YOUTUBE_ORIGIN)) }
+                }
+                setBody(
+                    buildJsonObject {
+                        putJsonObject("context") {
+                            putJsonObject("client") {
+                                put("clientName", "WEB")
+                                put("clientVersion", WEB_VERSION)
+                                put("hl", currentLanguage)
+                                put("gl", currentRegion)
+                                visitorData?.let { put("visitorData", it) }
+                            }
+                            putJsonObject("user") { put("lockedSafetyMode", false) }
+                            putJsonObject("request") { put("useSsl", true) }
+                        }
+                        bodyExtras()
+                    },
+                )
+            }.body<JsonObject>()
+        }
     }
 
     /**
