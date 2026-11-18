@@ -356,6 +356,9 @@ import io.musiync.app.ui.screens.HomeScreen
 import io.musiync.app.ui.screens.LibraryGridPage
 import io.musiync.app.ui.screens.LibraryScreen
 import io.musiync.app.ui.screens.SearchScreen
+import io.musiync.app.playback.MusicOnlyPlayback
+import io.musiync.app.ui.screens.YouTubeHomeScreen
+import io.musiync.app.data.innertube.FeedVideo
 import io.musiync.app.data.settings.SongSort
 import io.musiync.app.ui.onboarding.OnboardingScreen
 import io.musiync.app.ui.festive.DiwaliGate
@@ -946,6 +949,9 @@ private fun BitChordApp(
         override = AppSettings.streamCeilingOverride.collectAsStateWithLifecycle().value,
     )
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    // Home is youtube.com's own feed while it can be had; see YouTubeHomeScreen.
+    val youtubeFeed by viewModel.youtubeFeed.collectAsStateWithLifecycle()
+    LaunchedEffect(signedIn) { viewModel.loadYouTubeFeed() }
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -3619,7 +3625,40 @@ private fun BitChordApp(
                             // state per search page, restored on Back, dropped off the stack.
                             searchPage(rememberLazyListState(), if (onScreen) pageReset else shownReset.intValue)
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
+                            TAB_HOME -> if (youtubeFeed !is MainViewModel.YouTubeFeedState.Unavailable) {
+                                val ready = youtubeFeed as? MainViewModel.YouTubeFeedState.Ready
+                                fun asSong(video: FeedVideo) = io.musiync.app.data.model.Song(
+                                    videoId = video.videoId,
+                                    title = video.title,
+                                    artist = video.channel,
+                                    thumbnailUrl = video.thumbnailUrl,
+                                    durationText = video.durationText,
+                                    isVideo = true,
+                                )
+                                YouTubeHomeScreen(
+                                    videos = ready?.videos.orEmpty(),
+                                    chips = ready?.chips.orEmpty(),
+                                    selectedChip = ready?.selectedChip,
+                                    loading = ready == null,
+                                    loadingMore = ready?.loadingMore == true,
+                                    listState = homeListState,
+                                    contentPadding = listPadding,
+                                    refreshing = false,
+                                    onRefresh = { viewModel.loadYouTubeFeed() },
+                                    pullState = homePull,
+                                    onChip = { chip -> viewModel.loadYouTubeFeed(chip) },
+                                    onVideoClick = { video ->
+                                        // Video first: held as a video so "prefer music only"
+                                        // doesn't trade it for an audio version. The player's
+                                        // own switch still turns it into audio.
+                                        MusicOnlyPlayback.keep(video.videoId)
+                                        playRadio(asSong(video), QueueSource(video.channel, PlaybackSourceType.HOME))
+                                    },
+                                    onVideoLongPress = { video -> openSongMenu(asSong(video)) },
+                                    onLoadMore = viewModel::loadMoreYouTubeFeed,
+                                    currentVideoId = player.song?.videoId,
+                                )
+                            } else HomeScreen(
                                 state = visibleHomeState,
                                 listState = homeListState,
                                 currentSong = player.song,

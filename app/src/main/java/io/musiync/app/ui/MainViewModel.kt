@@ -42,7 +42,10 @@ import io.musiync.app.data.lyrics.LyricsRepository
 import io.musiync.app.data.lyrics.LyricsSource
 import io.musiync.app.data.settings.AppSettings
 import io.musiync.app.ui.navigation.AppNavigator
+import io.musiync.app.data.innertube.FeedChip
+import io.musiync.app.data.innertube.FeedVideo
 import io.musiync.app.data.innertube.Innertube
+import io.musiync.app.data.innertube.YouTubeFeedParser
 import io.musiync.app.data.innertube.PlaybackTracker
 import io.musiync.app.data.innertube.StreamResolver
 import io.musiync.app.auth.CapturedSession
@@ -1671,6 +1674,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearDetail() {
         if (_detailStack.value.isNotEmpty()) _detailStack.value = emptyList()
         navigator.onDetailStackShrunk(0)
+    }
+
+    /** youtube.com's Home feed; [YouTubeFeedState.Unavailable] hands Home back to the music feed. */
+    sealed interface YouTubeFeedState {
+        data object Loading : YouTubeFeedState
+        data object Unavailable : YouTubeFeedState
+        data class Ready(
+            val videos: List<FeedVideo>,
+            val chips: List<FeedChip>,
+            val selectedChip: String?,
+            val continuation: String?,
+            val loadingMore: Boolean = false,
+        ) : YouTubeFeedState
+    }
+
+    private val _youtubeFeed = MutableStateFlow<YouTubeFeedState>(YouTubeFeedState.Loading)
+    val youtubeFeed: StateFlow<YouTubeFeedState> = _youtubeFeed.asStateFlow()
+    private var youtubeFeedJob: Job? = null
+
+    /**
+     * Loads the feed, or [chip]'s feed. Signed out, failing, or parsing to
+     * nothing, it goes [YouTubeFeedState.Unavailable] and Home shows the music
+     * feed instead — except a chip that fails, which leaves the feed as it was.
+     */
+    fun loadYouTubeFeed(chip: FeedChip? = null) {
+        val before = _youtubeFeed.value as? YouTubeFeedState.Ready
+        if (!_signedIn.value) {
+            _youtubeFeed.value = YouTubeFeedState.Unavailable
+            return
+        }
+        youtubeFeedJob?.cancel()
+        _youtubeFeed.value = YouTubeFeedState.Loading
+        youtubeFeedJob = viewModelScope.launch(Dispatchers.IO) {
+            val page = runCatching {
+                val token = chip?.token
+                YouTubeFeedParser.parse(
+                    if (token == null) Innertube.youtubeBrowse("FEwhat_to_watch")
+                    else Innertube.youtubeContinuation(token),
+                )
+            }.getOrNull()
+            _youtubeFeed.value = when {
+                page != null && page.videos.isNotEmpty() -> YouTubeFeedState.Ready(
+                    videos = page.videos,
+                    // A chip's feed comes without the chip bar; keep the bar it was picked from.
+                    chips = page.chips.ifEmpty { before?.chips.orEmpty() },
+                    selectedChip = chip?.title,
+                    continuation = page.continuation,
+                )
+                chip != null && before != null -> before
+                else -> YouTubeFeedState.Unavailable
+            }
+        }
+    }
+
+    fun loadMoreYouTubeFeed() {
+        val ready = _youtubeFeed.value as? YouTubeFeedState.Ready ?: return
+        val token = ready.continuation ?: return
+        if (ready.loadingMore) return
+        _youtubeFeed.value = ready.copy(loadingMore = true)
+        youtubeFeedJob = viewModelScope.launch(Dispatchers.IO) {
+            val page = runCatching { YouTubeFeedParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
+            val now = _youtubeFeed.value as? YouTubeFeedState.Ready ?: return@launch
+            _youtubeFeed.value = if (page == null) {
+                now.copy(loadingMore = false)
+            } else {
+                val seen = now.videos.mapTo(HashSet()) { it.videoId }
+                now.copy(
+                    videos = now.videos + page.videos.filter { it.videoId !in seen },
+                    continuation = page.continuation,
+                    loadingMore = false,
+                )
+            }
+        }
     }
 
     fun loadHome() {
