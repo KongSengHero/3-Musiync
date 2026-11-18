@@ -3700,11 +3700,12 @@ private fun BitChordApp(
                             TAB_EXPLORE -> ExploreScreen(
                                 rows = exploreRows,
                                 hero = ExploreRows.hero(exploreInput.topPicks),
-                                // a guest's library never loads, so it only counts when signed in
+                                // a guest's history and library are never fetched, so they only count when signed in
                                 loading = exploreRows.isEmpty() && (
-                                    homeState is UiState.Loading || historyState is UiState.Loading ||
-                                        (signedIn && libraryState is UiState.Loading)
+                                    homeState is UiState.Loading ||
+                                        (signedIn && (historyState is UiState.Loading || libraryState is UiState.Loading))
                                     ),
+                                heroLoading = topPicksLoading,
                                 listState = exploreListState,
                                 refreshing = MainViewModel.Feed.EXPLORE in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },

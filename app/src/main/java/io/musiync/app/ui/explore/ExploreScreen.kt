@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.musiync.app.R
 import io.musiync.app.data.model.ShelfItem
@@ -52,6 +54,8 @@ fun ExploreScreen(
     onTopPickClick: (TopPick, String) -> Unit,
     onTopPickLongPress: (TopPick) -> Unit,
     modifier: Modifier = Modifier,
+    /** Top Picks still building: the hero keeps its bones even once other rows are in. */
+    heroLoading: Boolean = false,
 ) {
     val heroHeightPx = with(LocalDensity.current) { exploreHeroHeight().toPx() }
     val seen = rememberRevealSeenState()
@@ -64,7 +68,7 @@ fun ExploreScreen(
             item(key = "hero") {
                 ExploreHero(
                     slides = slides,
-                    loading = loading,
+                    loading = heroLoading || loading,
                     onSlideClick = { onTopPickClick(hero[it], slides[it].title) },
                     onSlideLongClick = { onTopPickLongPress(hero[it]) },
                     scrollProgress = {
@@ -96,7 +100,7 @@ fun ExploreScreen(
             }
             rows.forEach { row ->
                 item(key = "${row.id}:title") {
-                    ExploreSectionTitle(title = row.heading(), modifier = Modifier.padding(top = 24.dp))
+                    ExploreSectionTitle(title = row.heading(), modifier = Modifier.padding(top = 24.dp).semantics { heading() })
                 }
                 item(key = row.id) {
                     val title = row.heading()

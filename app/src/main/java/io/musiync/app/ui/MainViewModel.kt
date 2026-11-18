@@ -1669,7 +1669,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Call when the Explore tab becomes visible; loads it the first time. */
     fun onExploreShown() {
-        if (!exploreRequested) loadExplore() else viewModelScope.launch { reloadListeningSummaries() }
+        if (!exploreRequested) {
+            loadExplore()
+        } else {
+            viewModelScope.launch { reloadListeningSummaries() }
+            // an account change resets history to Loading and nothing else reloads it for Explore
+            if (_history.value !is UiState.Success) loadHistory()
+        }
     }
 
     private suspend fun fetchExplore() {
