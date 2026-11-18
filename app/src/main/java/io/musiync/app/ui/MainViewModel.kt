@@ -1673,8 +1673,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loadExplore()
         } else {
             viewModelScope.launch { reloadListeningSummaries() }
-            // an account change resets history to Loading and nothing else reloads it for Explore
-            if (_history.value !is UiState.Success) loadHistory()
+            // a guest's or failed history; Loading means a fetch is already in flight (see reloadForAccount)
+            if (_history.value is UiState.Error) loadHistory()
         }
     }
 
@@ -3626,6 +3626,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Innertube.ensureSessionScope()
             loadHome()
             loadLibrary()
+            // Explore shows history without asking for it again; a cached history (profile switch) is kept
+            if (exploreRequested && _history.value !is UiState.Success) loadHistory()
             loadAccount()
             loadPlaylists()
         }
@@ -3656,6 +3658,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _activeAccountId.value = null
         _activeProfileId.value = null
         _library.value = UiState.Loading
+        // the departed account's history must not stay on Explore; this is what loadHistory() gives a guest
+        _history.value = UiState.Error(text(R.string.history_sign_in_required))
         // Ratings and playlists belong to the account that just left; keeping
         // them would show the next signed-in user someone else's hearts.
         likedSyncJob?.cancel()

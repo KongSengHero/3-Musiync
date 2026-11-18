@@ -100,7 +100,7 @@ fun ExploreScreen(
             }
             rows.forEach { row ->
                 item(key = "${row.id}:title") {
-                    ExploreSectionTitle(title = row.heading(), modifier = Modifier.padding(top = 24.dp).semantics { heading() })
+                    ExploreSectionTitle(title = row.heading(), modifier = Modifier.padding(top = 24.dp).semantics(mergeDescendants = true) { heading() })
                 }
                 item(key = row.id) {
                     val title = row.heading()
