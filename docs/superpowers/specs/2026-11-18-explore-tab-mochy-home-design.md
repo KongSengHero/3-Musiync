@@ -25,7 +25,7 @@ The Explore tab shows Mochy's Home design: a hero carousel on top, then the card
 
 ### Units
 
-- `ui/explore/` (app module), visual building blocks adapted from Mochy: hero carousel, top glow, cover card, track row/grid, section title, loading skeletons, reveal-on-appear. Inputs are small UI-only models (title, subtitle, image URL, ids, callbacks), never Mochy or BitChord database types.
+- `ui/explore/` (app module), visual building blocks adapted from Mochy: hero carousel, cover card, track row/grid, section title, loading skeletons, reveal-on-appear. (Mochy's `HomeTopGlow` belongs only to its "Listen now" and "Hop in" layouts, so it is not ported. The hero's roughly 750-line gacha roller, TV and landscape layouts and canvas video are not ported either; the plan lists every trimmed feature.) Inputs are small UI-only models (title, subtitle, image URL, ids, callbacks), never Mochy or BitChord database types.
 - `ExploreRows` (pure Kotlin, unit tested): takes BitChord's data (listening stats, history, library playlists, artists, YouTube shelves, top picks) and returns the ordered list of rows to draw. A row with no items is dropped.
 - `ExploreScreen` (rewritten in the same location): draws hero then the rows from `ExploreRows`; pull-to-refresh and loading, empty and error states as the Explore feed already has them.
 - `MainViewModel`: `Feed.EXPLORE` keeps loading and refreshing; the explore state becomes what `ExploreRows` needs.
