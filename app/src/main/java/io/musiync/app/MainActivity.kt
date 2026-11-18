@@ -3122,7 +3122,7 @@ private fun BitChordApp(
                             addonHistory =viewModel.addonSearchHistory.collectAsStateWithLifecycle().value,
                             onAddonHistoryClick = { term ->
                                 viewModel.onQueryChange(term)
-                                viewModel.submitSearch()
+                                submitSearchPage()
                             },
                             onAddonHistoryRemove = viewModel::removeAddonSearch,
                             onAddonHistoryClear = viewModel::clearAddonSearchHistory,
