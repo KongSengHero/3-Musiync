@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.MotionPhotosOff
 import androidx.compose.material.icons.rounded.Extension
@@ -1017,6 +1018,14 @@ fun SettingsScreen(
                     subtitle = appFont.description(),
                     value = appFont.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
+                )
+            }
+            val navBarTitle = stringResource(R.string.nav_bar)
+            row(navBarTitle, "tabs", "bottom bar", "navigation") {
+                SettingsRow(
+                    icon = Icons.Rounded.Menu,
+                    title = navBarTitle,
+                    onClick = { onOpenChoice(SettingsChoiceKind.NAV_BAR) },
                 )
             }
             val reduceAnimationTitle = stringResource(R.string.reduce_animation)
@@ -2852,6 +2861,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DOWNLOAD_QUALITY(R.string.download_quality),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
+    NAV_BAR(R.string.nav_bar),
     FONT(R.string.font),
 }
 
@@ -2971,6 +2981,8 @@ fun SettingsChoicePage(
                     if (mode == BitPerfectMode.OFF) AppSettings.setBitPerfectMode(mode) else onConfirmBitPerfect(mode)
                 }
             }
+
+            SettingsChoiceKind.NAV_BAR -> io.musiync.app.ui.shell.NavBarEditor()
 
             SettingsChoiceKind.FONT -> {
                 val selected by AppSettings.appFont.collectAsStateWithLifecycle()

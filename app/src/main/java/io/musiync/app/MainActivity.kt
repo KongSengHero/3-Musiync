@@ -557,6 +557,10 @@ private fun BitChordApp(
     LaunchedEffect(navTabs) {
         if (navTabs.none { it.id == selectedTab }) selectedTab = navTabs.first().id
     }
+    // For jumps that force a tab: one switched off falls back to the first on the bar.
+    val selectTab: (Int) -> Unit = { id ->
+        selectedTab = if (navTabs.any { it.id == id }) id else navTabs.first().id
+    }
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
         if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
@@ -2764,7 +2768,7 @@ private fun BitChordApp(
                     }
                     PlaybackSourceType.HOME -> {
                         viewModel.closeMoodGenre()
-                        selectedTab = TAB_HOME
+                        selectTab(TAB_HOME)
                     }
                     PlaybackSourceType.SEARCH -> {
                         viewModel.closeMoodGenre()
@@ -2778,7 +2782,7 @@ private fun BitChordApp(
                         replayLandingPage = ReplayStoryPage.INTRO
                         navigator.push(AppRoute.Replay)
                     }
-                    PlaybackSourceType.EXPLORE -> selectedTab = TAB_EXPLORE
+                    PlaybackSourceType.EXPLORE -> selectTab(TAB_EXPLORE)
                     PlaybackSourceType.SHARED_LINK -> {
                         val id = sourceId ?: return@openSource
                         context.startActivity(
@@ -2815,8 +2819,8 @@ private fun BitChordApp(
     }
 
     // One step back, from anywhere: the page on top of the stack, then a mood
-    // or genre opened inside Explore, then any tab but Home back to Home. Only
-    // Home itself hands back to the system, which is what actually closes or
+    // or genre opened inside Explore, then any tab but the bar's first back to
+    // it. Only that first tab hands back to the system, which is what actually closes or
     // minimizes the app. The gesture and the bar's back button both come here,
     // so they can never disagree about what is on top.
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
@@ -3890,7 +3894,7 @@ private fun BitChordApp(
                         else -> null
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
-                    // Only on the Search tab itself, not on anything pushed over it.
+                    // Only on the Search route itself, not on anything pushed over it.
                     accessory = if (route is AppRoute.Search) {
                         {
                             // The search field lives up here in the bar, beside the
@@ -5452,7 +5456,7 @@ private fun BitChordApp(
                                     webSession = null
                                     if (mode == WebSessionMode.SIGN_IN) {
                                         navigator.clear()
-                                        selectedTab = TAB_LIBRARY
+                                        selectTab(TAB_LIBRARY)
                                     }
                                 } else {
                                     captureFailed = true
