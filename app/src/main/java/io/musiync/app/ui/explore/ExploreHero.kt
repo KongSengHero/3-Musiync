@@ -343,7 +343,7 @@ private fun HeroMedia(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(BoneColor)
+                .background(boneColor())
                 .then(
                     if (edgeBlur) {
                         Modifier.drawWithContent {
@@ -551,7 +551,7 @@ private fun HeroBones() {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .background(Brush.verticalGradient(listOf(BoneColor.copy(alpha = 0.12f), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(boneColor().copy(alpha = 0.12f), Color.Transparent)))
         ) {
             Column(
                 modifier = Modifier

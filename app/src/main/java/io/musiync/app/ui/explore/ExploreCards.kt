@@ -126,7 +126,7 @@ fun ExploreCoverCard(
             modifier = Modifier
                 .size(ExploreCardSize)
                 .clip(shape)
-                .background(BoneColor),
+                .background(boneColor()),
         ) {
             AsyncImage(
                 model = thumbnailUrl,
@@ -183,7 +183,7 @@ fun ExploreTrackRow(
             modifier = Modifier
                 .size(ExploreRowHeight)
                 .clip(coverShape)
-                .background(BoneColor),
+                .background(boneColor()),
         ) {
             AsyncImage(
                 model = thumbnailUrl,

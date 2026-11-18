@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,8 +47,14 @@ private const val BurstWindowMs = 120L
 private const val BurstStepMs = 60
 private const val BurstMaxSteps = 6
 
-/** colour of a loading bone, before the wave modulates it */
-val BoneColor = Color(0xFFD9D9D9).copy(alpha = 0.22f)
+private val DarkBoneColor = Color(0xFFD9D9D9).copy(alpha = 0.22f)
+
+/** colour of a loading bone, before the wave modulates it; the light grey vanishes on a light background */
+@Composable
+fun boneColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    return if (scheme.background.luminance() > 0.5f) scheme.onBackground.copy(alpha = 0.08f) else DarkBoneColor
+}
 
 /**
  * which keys already played their reveal. kept with rememberSaveable so coming back to a screen
@@ -168,6 +176,6 @@ fun Bone(
     Box(
         modifier = modifier
             .size(width, height)
-            .background(BoneColor, shape),
+            .background(boneColor(), shape),
     )
 }
