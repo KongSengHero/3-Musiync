@@ -1470,7 +1470,7 @@
     <string name="font_default_subtitle">SF Pro Display · Grubości z Apple Music</string>
     <string name="font_legacy_subtitle">SF Pro Display · Oryginalne grube odmiany</string>
     <string name="font_mona_sans">Mona Sans</string>
-    <string name="font_mona_sans_subtitle">Mona Sans · Project-Musiync's typeface</string>
+    <string name="font_mona_sans_subtitle">Mona Sans · From Project-Musiync</string>
     <string name="font_footer">Klasyczna przywraca grubszą i ciaśniejszą czcionkę, której aplikacja używała przed dopasowaniem do Apple Music.</string>
     <string name="bit_perfect_output">Wyjście bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">Wyjście bit-perfect jest gotowe, więc wyszarzone ustawienia są pomijane, a wersje Dolby Atmos nie są pobierane. Zadziałają ponownie po odłączeniu DAC lub wyłączeniu trybu.</string>
