@@ -566,6 +566,18 @@ object Innertube {
         put("continuation", token)
     }
 
+    /** A youtube.com channel page, or one of its tabs by the tab's [params]. Read with [YouTubeChannelParser]. */
+    suspend fun youtubeChannel(channelId: String, params: String? = null): JsonObject = postYoutube("browse") {
+        put("browseId", channelId)
+        params?.let { put("params", it) }
+    }
+
+    /** Subscribes the signed-in account to [channelId], or unsubscribes it. */
+    suspend fun youtubeSubscribe(channelId: String, subscribe: Boolean): JsonObject =
+        postYoutube(if (subscribe) "subscription/subscribe" else "subscription/unsubscribe") {
+            put("channelIds", JsonArray(listOf(JsonPrimitive(channelId))))
+        }
+
     /** Signed-in profile: display name, email/handle and avatar. */
     suspend fun accountMenu(): JsonObject = postMusic("account/account_menu") {}
 

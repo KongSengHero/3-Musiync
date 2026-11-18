@@ -17,6 +17,10 @@ data class FeedVideo(
     val viewsText: String?,
     val publishedText: String?,
     val isLive: Boolean,
+    /** The uploader's channel (`UC…`), for opening its page; null when the response left it out. */
+    val channelId: String? = null,
+    /** YouTube marks music with a ♪ in the length badge. */
+    val isMusic: Boolean = false,
 )
 
 /** A topic chip above the feed; [token] loads that topic's feed, null for the one showing. */
@@ -82,7 +86,7 @@ object YouTubeFeedParser {
         return FeedPage(videos.values.toList(), chips, continuation)
     }
 
-    private fun fromVideoRenderer(o: JsonObject): FeedVideo? {
+    internal fun fromVideoRenderer(o: JsonObject): FeedVideo? {
         val id = o.str("videoId") ?: return null
         val title = text(o["title"]) ?: return null
         val live = o.arr("badges").any { b -> b.obj("metadataBadgeRenderer")?.str("style")?.contains("LIVE") == true } ||
@@ -100,10 +104,11 @@ object YouTubeFeedParser {
             viewsText = text(o["shortViewCountText"]) ?: text(o["viewCountText"]),
             publishedText = text(o["publishedTimeText"]),
             isLive = live,
+            channelId = (o["ownerText"] ?: o["longBylineText"] ?: o["shortBylineText"])?.let(::channelIdIn),
         )
     }
 
-    private fun fromLockup(o: JsonObject): FeedVideo? {
+    internal fun fromLockup(o: JsonObject): FeedVideo? {
         val type = o.str("contentType")
         if (type != null && type != "LOCKUP_CONTENT_TYPE_VIDEO") return null
         val id = o.str("contentId") ?: return null
@@ -116,16 +121,22 @@ object YouTubeFeedParser {
         val badgeText = badges.firstNotNullOfOrNull { text(it["text"]) }
         val live = badges.any { it.str("badgeStyle")?.contains("LIVE") == true } || badgeText.equals("LIVE", true)
         val avatar = findAll(meta["image"] ?: JsonObject(emptyMap()), "avatarViewModel").firstOrNull()
+        // Two rows on a feed (channel, then views · age); one on the channel's
+        // own page, where the channel goes without saying.
+        val channelRow = rows.takeIf { it.size >= 2 }?.first()
+        val statsRow = rows.lastOrNull().orEmpty()
         return FeedVideo(
             videoId = id,
             title = title,
-            channel = rows.getOrNull(0)?.firstOrNull().orEmpty(),
+            channel = channelRow?.firstOrNull().orEmpty(),
             channelAvatarUrl = avatar?.obj("image")?.let { largestSource(it) },
             thumbnailUrl = image?.obj("image")?.let { largestSource(it) },
             durationText = badgeText.takeUnless { live },
-            viewsText = rows.getOrNull(1)?.getOrNull(0),
-            publishedText = rows.getOrNull(1)?.getOrNull(1),
+            viewsText = statsRow.getOrNull(0),
+            publishedText = statsRow.getOrNull(1),
             isLive = live,
+            channelId = channelIdIn(meta),
+            isMusic = badges.any { "\"MUSIC\"" in it.toString() },
         )
     }
 
@@ -153,11 +164,11 @@ object YouTubeFeedParser {
     }
 
     /** The first `continuationCommand.token` (or older `nextContinuationData`) under [o]. */
-    private fun tokenIn(o: JsonElement): String? =
+    internal fun tokenIn(o: JsonElement): String? =
         findAll(o, "continuationCommand").firstNotNullOfOrNull { it.str("token") }
             ?: findAll(o, "nextContinuationData").firstNotNullOfOrNull { it.str("continuation") }
 
-    private fun findAll(element: JsonElement, key: String): List<JsonObject> {
+    internal fun findAll(element: JsonElement, key: String): List<JsonObject> {
         val out = mutableListOf<JsonObject>()
         fun go(e: JsonElement) {
             when (e) {
@@ -173,8 +184,12 @@ object YouTubeFeedParser {
         return out
     }
 
+    /** The first channel (`UC…`) a browse endpoint under [e] points at. */
+    internal fun channelIdIn(e: JsonElement): String? =
+        findAll(e, "browseEndpoint").firstNotNullOfOrNull { it.str("browseId")?.takeIf { id -> id.startsWith("UC") } }
+
     /** `simpleText`, joined `runs`, or a view model's `content`. */
-    private fun text(e: JsonElement?): String? {
+    internal fun text(e: JsonElement?): String? {
         val o = e as? JsonObject ?: return (e as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         o.str("simpleText")?.let { return it }
         o.str("content")?.let { return it }
@@ -182,19 +197,19 @@ object YouTubeFeedParser {
         return runs.joinToString("").takeIf { it.isNotBlank() }
     }
 
-    private fun largestThumb(e: JsonElement?): String? =
+    internal fun largestThumb(e: JsonElement?): String? =
         (e as? JsonObject)?.arr("thumbnails")?.mapNotNull { it.obj() }
             ?.maxByOrNull { it.str("width")?.toIntOrNull() ?: 0 }?.str("url")?.let(::absolute)
 
-    private fun largestSource(image: JsonObject): String? =
+    internal fun largestSource(image: JsonObject): String? =
         image.arr("sources").mapNotNull { it.obj() }
             .maxByOrNull { it.str("width")?.toIntOrNull() ?: 0 }?.str("url")?.let(::absolute)
 
     /** Channel avatars come protocol-relative. */
-    private fun absolute(url: String) = if (url.startsWith("//")) "https:$url" else url
+    internal fun absolute(url: String) = if (url.startsWith("//")) "https:$url" else url
 
-    private fun JsonElement.obj(): JsonObject? = this as? JsonObject
-    private fun JsonElement.obj(key: String): JsonObject? = (this as? JsonObject)?.get(key) as? JsonObject
-    private fun JsonObject.arr(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
-    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+    internal fun JsonElement.obj(): JsonObject? = this as? JsonObject
+    internal fun JsonElement.obj(key: String): JsonObject? = (this as? JsonObject)?.get(key) as? JsonObject
+    internal fun JsonObject.arr(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
+    internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 }
