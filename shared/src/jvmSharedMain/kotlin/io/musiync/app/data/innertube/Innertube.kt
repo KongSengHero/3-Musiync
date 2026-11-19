@@ -582,6 +582,23 @@ object Innertube {
         put("continuation", token)
     }
 
+    /** youtube.com's watch page for [videoId] (in [playlistId], when set). Read with [YouTubeWatchParser]. */
+    suspend fun youtubeNext(videoId: String, playlistId: String? = null): JsonObject = postYoutube("next") {
+        put("videoId", videoId)
+        playlistId?.let { put("playlistId", it) }
+    }
+
+    /** More of a watch page: comments, a comment's replies, more related videos. */
+    suspend fun youtubeNextContinuation(token: String): JsonObject = postYoutube("next") {
+        put("continuation", token)
+    }
+
+    /** Likes ([like] true), dislikes (false) or clears (null) the signed-in account's rating of [videoId]. */
+    suspend fun youtubeRate(videoId: String, like: Boolean?): JsonObject =
+        postYoutube(when (like) { true -> "like/like"; false -> "like/dislike"; null -> "like/removelike" }) {
+            put("target", kotlinx.serialization.json.buildJsonObject { put("videoId", videoId) })
+        }
+
     /** Subscribes the signed-in account to [channelId], or unsubscribes it. */
     suspend fun youtubeSubscribe(channelId: String, subscribe: Boolean): JsonObject =
         postYoutube(if (subscribe) "subscription/subscribe" else "subscription/unsubscribe") {
