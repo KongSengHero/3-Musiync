@@ -50,6 +50,12 @@ internal val ExploreCardSubtitleStyle = TextStyle(
     letterSpacing = (-0.02).em,
 )
 
+internal val ExploreRankStyle = TextStyle(
+    fontWeight = FontWeight.Bold,
+    fontSize = 22.sp,
+    letterSpacing = ExploreTracking,
+)
+
 private val ExploreRowTitleLineHeight = 17.sp
 
 /**

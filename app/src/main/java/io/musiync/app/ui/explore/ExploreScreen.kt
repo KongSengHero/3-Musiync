@@ -21,7 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -33,6 +33,9 @@ import io.musiync.app.R
 import io.musiync.app.data.model.ShelfItem
 import io.musiync.app.data.model.Song
 import io.musiync.app.data.model.TopPick
+import io.musiync.app.data.model.TopPickMood
+import io.musiync.app.ui.screens.CardText
+import io.musiync.app.ui.screens.cardText
 import io.musiync.app.ui.components.PullToRefresh
 
 /** The Explore tab: Mochy's Home (hero carousel, then card rows and track grids), fed from BitChord's data. */
@@ -58,12 +61,16 @@ fun ExploreScreen(
     heroLoading: Boolean = false,
     /** Which reveals already played; pass one remembered above the tab to keep it across tab switches. */
     revealSeen: RevealSeenState = rememberRevealSeenState(),
+    /** A mood tile was tapped: play that mood's station. */
+    onMoodClick: (TopPickMood, String) -> Unit = { _, _ -> },
+    /** The list reached its end: fetch Home's next page of shelves, which land here as rows. */
+    onLoadMore: () -> Unit = {},
 ) {
     val heroHeightPx = with(LocalDensity.current) { exploreHeroHeight().toPx() }
     val seen = revealSeen
     val listenLabel = stringResource(R.string.explore_hero_listen)
-    // the hero's callbacks index into this same list
-    val slides = remember(hero, listenLabel) { hero.map { it.toSlide(listenLabel) } }
+    // the hero's callbacks index into this same list; each says what Home's Top Picks card says
+    val slides = hero.map { it.toSlide(cardText(it, listenerName = null), listenLabel) }
 
     PullToRefresh(refreshing = refreshing, onRefresh = onRefresh, state = pullState, modifier = modifier) {
         LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize()) {
@@ -103,24 +110,35 @@ fun ExploreScreen(
             }
             rows.forEach { row ->
                 item(key = "${row.id}:title") {
-                    ExploreSectionTitle(title = row.heading(), modifier = Modifier.padding(top = 24.dp).semantics(mergeDescendants = true) { heading() })
+                    ExploreSectionTitle(title = row.heading(), label = (row as? ExploreRow.Cards)?.label, modifier = Modifier.padding(top = 24.dp).semantics(mergeDescendants = true) { heading() })
                 }
                 item(key = row.id) {
                     val title = row.heading()
                     when (row) {
-                        is ExploreRow.Cards -> ExploreCardsRow(row, title, seen, onItemClick, onItemLongPress)
+                        is ExploreRow.Cards ->
+                            if (row.kind == ExploreKind.YOUTUBE || row.title == null) {
+                                ExploreCardsRow(row, title, seen, onItemClick, onItemLongPress)
+                            } else {
+                                ExploreYouTubeRow(row, title, seen, onItemClick, onItemLongPress)
+                            }
                         is ExploreRow.Tracks -> ExploreTracksGrid(row, title, seen, onSongClick, onSongLongPress)
+                        ExploreRow.Moods -> ExploreMoodsRow(onMoodClick)
                     }
                 }
+            }
+            // composed only once scrolled to: Home's next page is asked for as the end comes into view
+            if (rows.isNotEmpty()) item(key = "load_more") {
+                LaunchedEffect(rows.size) { onLoadMore() }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
 }
 
-private fun TopPick.toSlide(actionLabel: String) = HeroSlide(
+private fun TopPick.toSlide(text: CardText, actionLabel: String) = HeroSlide(
     key = title + kind.name,
-    title = title.ifBlank { subtitle },
-    subtitle = if (title.isBlank()) "" else subtitle,
+    title = text.title.ifBlank { text.eyebrow },
+    subtitle = if (text.title.isBlank()) "" else text.eyebrow,
     imageUrl = images.firstOrNull(),
     actionLabel = actionLabel,
 )
@@ -132,9 +150,11 @@ private fun ExploreRow.heading(): String = when (kind) {
     ExploreKind.MOST_PLAYED -> stringResource(R.string.explore_most_played)
     ExploreKind.HISTORY -> stringResource(R.string.history)
     ExploreKind.ARTISTS -> stringResource(R.string.artists)
-    ExploreKind.YOUTUBE -> (this as? ExploreRow.Cards)?.title.orEmpty()
+    ExploreKind.MOODS -> stringResource(R.string.find_your_mood)
     ExploreKind.YOUR_PLAYLISTS -> stringResource(R.string.your_playlists)
     ExploreKind.FORGOTTEN_FAVORITES -> stringResource(R.string.explore_forgotten_favorites)
+    // YouTube's shelves carry their own heading
+    else -> (this as? ExploreRow.Cards)?.title.orEmpty()
 }
 
 @OptIn(ExperimentalFoundationApi::class)

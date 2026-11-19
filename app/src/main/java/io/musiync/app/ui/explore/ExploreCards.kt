@@ -65,6 +65,8 @@ fun ExploreSectionTitle(
     title: String,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    /** YouTube's small line over the heading ("Similar to"), as Mochy's category rows show it. */
+    label: String? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -90,14 +92,24 @@ fun ExploreSectionTitle(
                 bottom = 4.dp,
             ),
     ) {
-        Text(
-            text = title,
-            style = ExploreLabelStyle,
-            color = onBackground(0.69f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            if (label != null) {
+                Text(
+                    text = label,
+                    style = ExploreCardSubtitleStyle,
+                    color = onBackground(0.45f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = title,
+                style = ExploreLabelStyle,
+                color = onBackground(0.69f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (onClick != null) {
             Spacer(Modifier.width(6.dp))
             Icon(
@@ -118,13 +130,14 @@ fun ExploreCoverCard(
     thumbnailUrl: String?,
     modifier: Modifier = Modifier,
     circular: Boolean = false,
+    size: Dp = ExploreCardSize,
 ) {
     val shape = if (circular) CircleShape else RoundedCornerShape(ExploreCardCornerRadius)
 
-    Column(modifier = modifier.width(ExploreCardSize)) {
+    Column(modifier = modifier.width(size)) {
         Box(
             modifier = Modifier
-                .size(ExploreCardSize)
+                .size(size)
                 .clip(shape)
                 .background(boneColor()),
         ) {
@@ -166,6 +179,8 @@ fun ExploreTrackRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** a chart's place, drawn big before the cover as Mochy's Most played does */
+    rank: Int? = null,
 ) {
     val coverShape = RoundedCornerShape((ExploreCardCornerRadius * 0.56f).coerceIn(0.dp, 20.dp))
     Row(
@@ -179,6 +194,15 @@ fun ExploreTrackRow(
                 onLongClick = onLongClick,
             ),
     ) {
+        if (rank != null) {
+            Text(
+                text = rank.toString(),
+                style = ExploreRankStyle,
+                color = onBackground(0.92f),
+                maxLines = 1,
+                modifier = Modifier.width(37.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .size(ExploreRowHeight)

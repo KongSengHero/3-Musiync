@@ -7,6 +7,7 @@ import io.musiync.app.data.model.ShelfLayout
 import io.musiync.app.data.model.Song
 import io.musiync.app.data.model.TopPick
 import io.musiync.app.data.model.TopPickKind
+import io.musiync.app.data.model.WatchTarget
 import io.musiync.app.ui.explore.ExploreInput
 import io.musiync.app.ui.explore.ExploreKind
 import io.musiync.app.ui.explore.ExploreRow
@@ -21,7 +22,7 @@ class ExploreRowsTest {
     private fun songs(range: IntRange) = range.map(::song)
     private fun item(n: Int) = ShelfItem(title = "i$n", subtitle = "s$n", thumbnailUrl = null, videoId = null, browseId = "b$n")
     private fun items(range: IntRange) = range.map(::item)
-    private fun pick(n: Int) = TopPick(kind = TopPickKind.PERSONAL_STATION, title = "p$n")
+    private fun pick(n: Int) = TopPick(kind = TopPickKind.PERSONAL_STATION, title = "p$n", images = listOf("img$n"))
     private fun input(
         topPicks: List<TopPick>? = null,
         homeShelves: List<HomeShelf> = emptyList(),
@@ -60,8 +61,9 @@ class ExploreRowsTest {
         )
         assertEquals(
             listOf(
-                ExploreKind.SPEED_DIAL, ExploreKind.RECENTLY_PLAYED, ExploreKind.MOST_PLAYED, ExploreKind.HISTORY,
-                ExploreKind.ARTISTS, ExploreKind.YOUTUBE, ExploreKind.YOUR_PLAYLISTS, ExploreKind.FORGOTTEN_FAVORITES,
+                ExploreKind.SPEED_DIAL, ExploreKind.MIXES, ExploreKind.RECENTLY_PLAYED, ExploreKind.MOST_PLAYED,
+                ExploreKind.HISTORY, ExploreKind.ARTISTS, ExploreKind.YOUR_PLAYLISTS, ExploreKind.FORGOTTEN_FAVORITES,
+                ExploreKind.MOODS,
             ),
             rows.map { it.kind },
         )
@@ -95,27 +97,52 @@ class ExploreRowsTest {
     @Test
     fun newInstallWithOnlyYouTubeDataGetsOnlyYouTubeRows() {
         val rows = ExploreRows.build(input(homeShelves = listOf(HomeShelf("A", items(1..2)), HomeShelf("B", items(3..4)))))
-        assertEquals(listOf(ExploreKind.YOUTUBE, ExploreKind.YOUTUBE), rows.map { it.kind })
-        assertEquals(listOf("A", "B"), rows.map { (it as ExploreRow.Cards).title })
+        assertEquals(listOf(ExploreKind.YOUTUBE, ExploreKind.YOUTUBE, ExploreKind.MOODS), rows.map { it.kind })
+        assertEquals(listOf("A", "B"), rows.filterIsInstance<ExploreRow.Cards>().map { it.title })
     }
 
     @Test
-    fun youTubeRowsSkipVideoShelvesEmptyShelvesAndCapAtSix() {
+    fun everyYouTubeShelfIsARowAndEmptyShelvesAreSkipped() {
         val shelves = listOf(
             HomeShelf("Videos", items(1..3), layout = ShelfLayout.VIDEO),
             HomeShelf("Empty", emptyList()),
         ) + (1..9).map { HomeShelf("S$it", items(1..2)) }
-        val rows = ExploreRows.build(input(homeShelves = shelves))
-        assertEquals(ExploreRows.MAX_YOUTUBE_ROWS, rows.size)
-        assertEquals("S1", (rows.first() as ExploreRow.Cards).title)
+        val cards = ExploreRows.build(input(homeShelves = shelves)).filterIsInstance<ExploreRow.Cards>()
+        assertEquals(listOf("Videos") + (1..9).map { "S$it" }, cards.map { it.title })
+        assertEquals(ExploreKind.VIDEOS, cards.first().kind)
+    }
+
+    @Test
+    fun shelvesGetMochysRowKinds() {
+        fun kind(title: String, layout: ShelfLayout = ShelfLayout.CARDS, subtitle: String = "", list: List<ShelfItem> = items(1..2)) =
+            ExploreRows.kindOf(HomeShelf(title, list, subtitle = subtitle, layout = layout))
+        assertEquals(ExploreKind.QUICK_PICKS, kind("Quick picks", ShelfLayout.LIST))
+        assertEquals(ExploreKind.CHARTS, kind("Top songs", ShelfLayout.LIST))
+        assertEquals(ExploreKind.CHARTS, kind("Charts"))
+        assertEquals(ExploreKind.SIMILAR, kind("Artist X", subtitle = "Similar to"))
+        assertEquals(ExploreKind.MIXES, kind("Mixed for you"))
+        assertEquals(ExploreKind.MIXES, kind("Anything", list = listOf(item(1).copy(browseId = "VLRDTMAKabc"))))
+        assertEquals(ExploreKind.NEW_RELEASES, kind("New releases"))
+        assertEquals(ExploreKind.COMMUNITY, kind("From the community"))
+        assertEquals(ExploreKind.VIDEOS, kind("Music videos", ShelfLayout.VIDEO))
+        assertEquals(ExploreKind.YOUTUBE, kind("Long listening"))
+    }
+
+    @Test
+    fun heroStationsBorrowArtAndPicksWithoutAnyAreDropped() {
+        val station = TopPick(kind = TopPickKind.PERSONAL_STATION, watch = WatchTarget(playlistId = "RDTMAKmix"))
+        val seeded = TopPick(kind = TopPickKind.PERSONAL_STATION, watch = WatchTarget(playlistId = "RDAMVMv1", videoId = "v1"))
+        val mood = TopPick(kind = TopPickKind.MOOD)
+        val shelves = listOf(HomeShelf("Mixed for you", listOf(item(1).copy(browseId = "VLRDTMAKmix", thumbnailUrl = "cover"))))
+        val hero = ExploreRows.hero(listOf(station, mood, seeded), shelves)
+        assertEquals(listOf(listOf("cover"), listOf("https://i.ytimg.com/vi/v1/hqdefault.jpg")), hero.map { it.images })
     }
 
     @Test
     fun recentsShelfIsDroppedAndDoesNotUseAYouTubeSlot() {
-        val shelves = listOf(HomeShelf(YtMusicRepository.RECENT_TITLE, items(1..2))) +
-            (1..ExploreRows.MAX_YOUTUBE_ROWS).map { HomeShelf("S$it", items(1..2)) }
+        val shelves = listOf(HomeShelf(YtMusicRepository.RECENT_TITLE, items(1..2))) + (1..3).map { HomeShelf("S$it", items(1..2)) }
         val rows = ExploreRows.build(input(homeShelves = shelves))
-        assertEquals((1..ExploreRows.MAX_YOUTUBE_ROWS).map { "S$it" }, rows.map { (it as ExploreRow.Cards).title })
+        assertEquals((1..3).map { "S$it" }, rows.filterIsInstance<ExploreRow.Cards>().map { it.title })
     }
 
     @Test
@@ -128,7 +155,7 @@ class ExploreRowsTest {
     @Test
     fun artistsAreCircularCards() {
         val rows = ExploreRows.build(input(artists = items(1..3)))
-        assertTrue((rows.single() as ExploreRow.Cards).circular)
+        assertTrue((rows.first() as ExploreRow.Cards).circular)
     }
 
     @Test

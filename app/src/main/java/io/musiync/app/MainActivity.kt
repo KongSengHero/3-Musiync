@@ -3801,7 +3801,7 @@ private fun BitChordApp(
                             )
                             TAB_EXPLORE -> ExploreScreen(
                                 rows = exploreRows,
-                                hero = ExploreRows.hero(exploreInput.topPicks),
+                                hero = ExploreRows.hero(exploreInput.topPicks, exploreInput.homeShelves),
                                 // a guest's history and library are never fetched, so they only count when signed in
                                 loading = exploreRows.isEmpty() && (
                                     homeState is UiState.Loading ||
@@ -3837,6 +3837,8 @@ private fun BitChordApp(
                                 },
                                 onSongLongPress = { openSongMenu(it) },
                                 onTopPickClick = { pick, label -> openTopPickFrom(pick, label, PlaybackSourceType.EXPLORE) },
+                                onMoodClick = playMood,
+                                onLoadMore = viewModel::loadMoreHome,
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(
