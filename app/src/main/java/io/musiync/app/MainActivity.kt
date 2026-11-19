@@ -356,6 +356,12 @@ import io.musiync.app.ui.screens.HomeScreen
 import io.musiync.app.ui.screens.LibraryGridPage
 import io.musiync.app.ui.screens.LibraryScreen
 import io.musiync.app.ui.screens.SearchScreen
+import io.musiync.app.playback.PlayerState
+import io.musiync.app.data.innertube.ChannelItem
+import io.musiync.app.data.innertube.YouTubeWatchParser
+import io.musiync.app.ui.screens.WatchActions
+import io.musiync.app.ui.screens.WatchPlayer
+import io.musiync.app.ui.screens.WatchScreen
 import io.musiync.app.ui.screens.LibraryCardsPage
 import androidx.compose.material.icons.rounded.WatchLater
 import io.musiync.app.ui.screens.LibraryLink
@@ -928,6 +934,8 @@ private fun BitChordApp(
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     // Height of the chip rows under the search bar; see the bar's belowBar.
     var barChipsHeight by remember { mutableStateOf(0.dp) }
+    // The YouTube video whose watch page is open (and the playlist it came from), or null.
+    var watching by remember { mutableStateOf<Pair<String, String?>?>(null) }
     // Every submitted search is a page of its own. From the entry page the
     // entry page is replaced, so one Back leaves search instead of landing
     // on an empty field.
@@ -2523,33 +2531,14 @@ private fun BitChordApp(
     val playYouTubeVideo: (FeedVideo) -> Unit = { video ->
         MusicOnlyPlayback.keep(video.videoId)
         playRadio(video.asSong(), QueueSource(video.channel.ifBlank { video.title }, PlaybackSourceType.HOME))
+        // And it opens on YouTube's watch page, over everything.
+        watching = video.videoId to null
     }
     val openChannel: (String, String) -> Unit = { id, title -> navigator.push(AppRoute.Channel(id, title)) }
-    val channelActions = ChannelActions(
-        load = { id, params ->
-            withContext(Dispatchers.IO) {
-                runCatching { YouTubeChannelParser.parse(Innertube.youtubeChannel(id, params)) }.getOrNull()
-            }
-        },
-        loadMore = { token ->
-            withContext(Dispatchers.IO) {
-                runCatching { YouTubeChannelParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
-            }
-        },
-        subscribe = { id, want ->
-            withContext(Dispatchers.IO) { runCatching { Innertube.youtubeSubscribe(id, want) }.isSuccess }
-        },
-        onVideo = playYouTubeVideo,
-        onVideoMore = { video -> openSongMenu(video.asSong()) },
-        onShort = { id, title ->
-            playYouTubeVideo(
-                FeedVideo(
-                    videoId = id, title = title, channel = "", channelAvatarUrl = null,
-                    thumbnailUrl = null, durationText = null, viewsText = null, publishedText = null, isLive = false,
-                ),
-            )
-        },
-        onPlaylist = { list ->
+    val channelActions = youtubeChannelActions(
+        playVideo = playYouTubeVideo,
+        openSongMenu = openSongMenu,
+        openPlaylist = { list ->
             viewModel.openDetail(
                 browseId = "VL" + list.playlistId,
                 title = list.title,
@@ -2558,8 +2547,14 @@ private fun BitChordApp(
                 type = if (list.isAlbum) BrowseType.ALBUM else BrowseType.PLAYLIST,
             )
         },
-        onChannel = openChannel,
+        openChannel = openChannel,
+        playPlaylistVideo = { video, playlistId ->
+            MusicOnlyPlayback.keep(video.videoId)
+            playRadio(video.asSong(), QueueSource(video.channel.ifBlank { video.title }, PlaybackSourceType.HOME))
+            watching = video.videoId to playlistId
+        },
     )
+    val watchActions = youtubeWatchActions(channelActions, context) { songs, index, source -> playFrom(songs, index, source) }
 
     val listPadding = PaddingValues(
         top = topBarContentPadding(),
@@ -5658,6 +5653,13 @@ private fun BitChordApp(
             }
         }
 
+        // ---- YouTube watch page ----
+        // Over everything; it follows whatever the player moves on to. The
+        // chevron (or Back) leaves it, and the mini player carries on.
+        watching?.let { (seed, playlistId) ->
+            WatchOverlay(seed, playlistId, player, controller, togglePlayPause, watchActions) { watching = null }
+        }
+
         // ---- Diwali greeting ----
         AnimatedVisibility(
             visible = showDiwali,
@@ -6546,3 +6548,110 @@ private fun youtubeLibraryLinks(): List<LibraryLink> = listOf(
         icon = Icons.Rounded.History,
     ),
 )
+
+/** The channel page's requests and taps, outside BitChordApp to keep that method under the JVM's size limit. */
+private fun youtubeChannelActions(
+    playVideo: (FeedVideo) -> Unit,
+    openSongMenu: (Song) -> Unit,
+    openPlaylist: (ChannelItem.Playlist) -> Unit,
+    openChannel: (String, String) -> Unit,
+    playPlaylistVideo: (FeedVideo, String) -> Unit,
+) = ChannelActions(
+    load = { id, params ->
+        withContext(Dispatchers.IO) {
+            runCatching { YouTubeChannelParser.parse(Innertube.youtubeChannel(id, params)) }.getOrNull()
+        }
+    },
+    loadMore = { token ->
+        withContext(Dispatchers.IO) {
+            runCatching { YouTubeChannelParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
+        }
+    },
+    subscribe = { id, want ->
+        withContext(Dispatchers.IO) { runCatching { Innertube.youtubeSubscribe(id, want) }.isSuccess }
+    },
+    onVideo = playVideo,
+    onVideoMore = { video -> openSongMenu(video.asSong()) },
+    onShort = { id, title ->
+        playVideo(
+            FeedVideo(
+                videoId = id, title = title, channel = "", channelAvatarUrl = null,
+                thumbnailUrl = null, durationText = null, viewsText = null, publishedText = null, isLive = false,
+            ),
+        )
+    },
+    onPlaylist = openPlaylist,
+    onChannel = openChannel,
+    onPlaylistVideo = playPlaylistVideo,
+)
+
+/** The watch page's requests and taps; see [youtubeChannelActions] for why it is out here. */
+private fun youtubeWatchActions(
+    channel: ChannelActions,
+    context: android.content.Context,
+    playFrom: (List<Song>, Int, QueueSource) -> Unit,
+) = WatchActions(
+    load = { id, playlistId ->
+        withContext(Dispatchers.IO) {
+            runCatching { YouTubeWatchParser.parse(Innertube.youtubeNext(id, playlistId)) }.getOrNull()
+        }
+    },
+    comments = { token ->
+        withContext(Dispatchers.IO) {
+            runCatching { YouTubeWatchParser.comments(Innertube.youtubeNextContinuation(token)) }.getOrNull()
+        }
+    },
+    rate = { id, like -> withContext(Dispatchers.IO) { runCatching { Innertube.youtubeRate(id, like) }.isSuccess } },
+    channel = channel,
+    playList = { videos, index ->
+        videos.forEach { MusicOnlyPlayback.keep(it.videoId) }
+        val first = videos.getOrNull(index)
+        playFrom(videos.map { it.asSong() }, index, QueueSource(first?.channel.orEmpty(), PlaybackSourceType.HOME))
+    },
+    share = { id, title ->
+        context.startActivity(
+            android.content.Intent.createChooser(
+                android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+                    .putExtra(android.content.Intent.EXTRA_TEXT, "https://youtu.be/$id"),
+                null,
+            ),
+        )
+    },
+)
+
+/** YouTube's watch page over the app, following whatever the player moves on to. */
+@Composable
+private fun WatchOverlay(
+    seed: String,
+    playlistId: String?,
+    player: PlayerState,
+    controller: androidx.media3.session.MediaController?,
+    togglePlayPause: () -> Unit,
+    actions: WatchActions,
+    onCollapse: () -> Unit,
+) {
+    val playing = player.song
+    WatchScreen(
+        videoId = playing?.videoId ?: seed,
+        playlistId = playlistId,
+        thumbnailUrl = playing?.thumbnailUrl,
+        player = WatchPlayer(
+            isPlaying = player.isPlaying,
+            position = player.position,
+            durationMs = player.durationMs,
+            onPlayPause = togglePlayPause,
+            onPrevious = { controller?.seekToPrevious() },
+            onNext = { controller?.seekToNextMediaItem() },
+            onSeek = { fraction ->
+                controller?.let { c ->
+                    val duration = c.duration
+                    if (duration > 0) c.seekTo((fraction * duration).toLong())
+                }
+            },
+        ),
+        actions = actions,
+        onCollapse = onCollapse,
+    )
+}

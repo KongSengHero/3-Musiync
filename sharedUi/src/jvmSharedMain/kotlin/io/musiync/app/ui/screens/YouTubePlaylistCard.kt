@@ -147,7 +147,7 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(shown, key = { it.videoId }) { video -> MiniVideo(video) { actions.onVideo(video) } }
+                        items(shown, key = { it.videoId }) { video -> MiniVideo(video) { actions.onPlaylistVideo(video, list.playlistId) } }
                     }
                 }
             }
