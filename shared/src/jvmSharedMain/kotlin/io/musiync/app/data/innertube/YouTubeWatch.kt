@@ -33,6 +33,15 @@ data class WatchPlaylist(
     val videos: List<FeedVideo>,
 )
 
+/** A chapter of the video, from its description's timestamps. */
+data class WatchChapter(val title: String, val startMs: Long, val thumbnailUrl: String?)
+
+/** A card in the description's "Music" or "People mentioned" row. */
+data class WatchAttribute(val title: String, val subtitle: String?, val imageUrl: String?)
+
+/** One such row: its heading ("Music", "People mentioned") and cards. */
+data class WatchAttributeSection(val title: String, val subtitle: String?, val items: List<WatchAttribute>)
+
 /** What youtube.com's watch page holds besides the picture. */
 data class WatchInfo(
     val title: String,
@@ -52,6 +61,8 @@ data class WatchInfo(
     val related: List<FeedVideo>,
     val relatedToken: String?,
     val playlist: WatchPlaylist?,
+    val chapters: List<WatchChapter> = emptyList(),
+    val attributeSections: List<WatchAttributeSection> = emptyList(),
 )
 
 data class Comment(
@@ -119,7 +130,46 @@ object YouTubeWatchParser {
             related = relatedVideos,
             relatedToken = related?.let(::tokenIn),
             playlist = results?.obj("playlist")?.obj("playlist")?.let(::playlist),
+            chapters = chapters(response),
+            attributeSections = findAll(response, "videoAttributesSectionViewModel").mapNotNull(::attributeSection),
         )
+    }
+
+    /** The description's chapters: the marker list, else the player bar's chapter markers. */
+    internal fun chapters(response: JsonElement): List<WatchChapter> {
+        val listed = findAll(response, "macroMarkersListItemRenderer").mapNotNull { m ->
+            val title = text(m["title"]) ?: return@mapNotNull null
+            val start = findAll(m, "watchEndpoint").firstNotNullOfOrNull { (it["startTimeSeconds"] as? JsonPrimitive)?.intOrNull }
+                ?: text(m["timeDescription"])?.let(::clockMs)?.let { (it / 1000).toInt() }
+                ?: return@mapNotNull null
+            WatchChapter(title, start * 1000L, largestThumb(m["thumbnail"]))
+        }
+        if (listed.isNotEmpty()) return listed.distinctBy { it.startMs }
+        return findAll(response, "chapterRenderer").mapNotNull { c ->
+            WatchChapter(
+                title = text(c["title"]) ?: return@mapNotNull null,
+                startMs = (c["timeRangeStartMillis"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return@mapNotNull null,
+                thumbnailUrl = largestThumb(c["thumbnail"]),
+            )
+        }.distinctBy { it.startMs }
+    }
+
+    private fun attributeSection(o: JsonObject): WatchAttributeSection? {
+        val items = findAll(o, "videoAttributeViewModel").mapNotNull { a ->
+            WatchAttribute(
+                title = a.str("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+                subtitle = a.str("subtitle")?.takeIf { it.isNotBlank() },
+                imageUrl = a.obj("image")?.arr("sources")?.firstOrNull()?.obj()?.str("url"),
+            )
+        }
+        if (items.isEmpty()) return null
+        return WatchAttributeSection(o.str("headerTitle") ?: return null, o.str("headerSubtitle"), items)
+    }
+
+    /** "1:02:03" or "0:29" as milliseconds. */
+    private fun clockMs(clock: String): Long? {
+        val parts = clock.trim().split(':').map { it.toLongOrNull() ?: return null }
+        return parts.fold(0L) { total, part -> total * 60 + part } * 1000
     }
 
     private fun playlist(o: JsonObject): WatchPlaylist = WatchPlaylist(

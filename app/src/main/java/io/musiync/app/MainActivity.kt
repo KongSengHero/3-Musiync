@@ -331,6 +331,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import io.musiync.app.ui.components.MiniPlayerPull
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.layout.onSizeChanged
 import io.musiync.app.ui.player.LocalPlayerDock
@@ -6650,6 +6651,25 @@ private fun WatchOverlay(
     onCollapse: () -> Unit,
 ) {
     val playing = player.song
+    var fullscreen by remember { mutableStateOf(false) }
+    var speed by remember { mutableFloatStateOf(controller?.playbackParameters?.speed ?: 1f) }
+    val activity = LocalContext.current as? android.app.Activity
+    // Full screen: sideways, the system bars hidden; put back on the way out.
+    DisposableEffect(fullscreen, activity) {
+        val window = activity?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (fullscreen) {
+            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (fullscreen) {
+                activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
     WatchScreen(
         videoId = playing?.videoId ?: seed,
         playlistId = playlistId,
@@ -6666,6 +6686,13 @@ private fun WatchOverlay(
                     val duration = c.duration
                     if (duration > 0) c.seekTo((fraction * duration).toLong())
                 }
+            },
+            fullscreen = fullscreen,
+            onFullscreen = { fullscreen = it },
+            speed = speed,
+            onSpeed = { value ->
+                speed = value
+                controller?.setPlaybackSpeed(value)
             },
         ),
         actions = actions,

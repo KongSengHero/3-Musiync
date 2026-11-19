@@ -63,4 +63,17 @@ class YouTubeWatchParserTest {
         assertTrue(page.comments.size >= 5)
         assertTrue(page.comments.all { it.text.isNotBlank() && it.repliesToken == null })
     }
+
+    @Test fun readsChaptersAndMentions() {
+        val json = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"engagementPanels":[{"macroMarkersListItemRenderer":{"title":{"simpleText":"The trap"},"timeDescription":{"simpleText":"0:00"}}},
+              {"macroMarkersListItemRenderer":{"title":{"simpleText":"Rules"},"timeDescription":{"simpleText":"1:02:03"},
+               "onTap":{"watchEndpoint":{"startTimeSeconds":3723}}}}]}""",
+        )
+        val chapters = YouTubeWatchParser.chapters(json)
+        assertEquals(listOf(0L, 3_723_000L), chapters.map { it.startMs })
+        assertEquals("Rules", chapters[1].title)
+        val info = assertNotNull(YouTubeWatchParser.parse(json("next")))
+        assertTrue(info.attributeSections.any { it.title == "People mentioned" && it.items.isNotEmpty() })
+    }
 }

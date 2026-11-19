@@ -1,6 +1,48 @@
 package io.musiync.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.sp
+import io.musiync.app.data.innertube.WatchChapter
+import kotlinx.coroutines.Job
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -103,6 +145,11 @@ class WatchPlayer(
     val onNext: () -> Unit,
     /** 0..1 of the length. */
     val onSeek: (Float) -> Unit,
+    /** The picture filling the screen, sideways, with the page hidden. */
+    val fullscreen: Boolean = false,
+    val onFullscreen: (Boolean) -> Unit = {},
+    val speed: Float = 1f,
+    val onSpeed: (Float) -> Unit = {},
 )
 
 /** The watch page's requests, and where its taps go. */
@@ -118,7 +165,7 @@ class WatchActions(
     val share: (videoId: String, title: String) -> Unit,
 )
 
-private enum class Panel { DESCRIPTION, COMMENTS, QUEUE }
+private enum class Panel { DESCRIPTION, COMMENTS, QUEUE, SETTINGS }
 
 /**
  * A YouTube video the way the YouTube app shows it: the picture on top with
@@ -157,14 +204,36 @@ fun WatchScreen(
     LaunchedEffect(videoId) { if (info == null) load() }
 
     BackHandler {
-        if (panel != null) panel = null else onCollapse()
+        when {
+            player.fullscreen -> player.onFullscreen(false)
+            panel != null -> panel = null
+            else -> onCollapse()
+        }
+    }
+    val seekMs: (Long) -> Unit = { ms ->
+        if (player.durationMs > 0) player.onSeek((ms.toFloat() / player.durationMs).coerceIn(0f, 1f))
+    }
+
+    if (player.fullscreen) {
+        VideoArea(
+            videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
+            onCollapse = onCollapse, onSettings = { player.onFullscreen(false); panel = Panel.SETTINGS },
+            onChapters = { player.onFullscreen(false); panel = Panel.DESCRIPTION },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
     }
 
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        VideoArea(videoId, thumbnailUrl, player, onCollapse)
+        VideoArea(
+            videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
+            onCollapse = onCollapse, onSettings = { panel = Panel.SETTINGS },
+            onChapters = { panel = Panel.DESCRIPTION },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val shown = info
             when {
@@ -195,16 +264,17 @@ fun WatchScreen(
             }
             val open = panel
             androidx.compose.animation.AnimatedVisibility(
-                visible = open != null && shown != null,
+                visible = open != null && (shown != null || open == Panel.SETTINGS),
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                val current = shown ?: return@AnimatedVisibility
-                PanelFrame {
+                val close = { panel = null }
+                PanelFrame(onClose = close) {
                     when (open) {
-                        Panel.DESCRIPTION -> DescriptionPanel(current) { panel = null }
-                        Panel.COMMENTS -> CommentsPanel(comments, actions) { panel = null }
-                        Panel.QUEUE -> QueuePanel(current, videoId, actions) { panel = null }
+                        Panel.DESCRIPTION -> shown?.let { DescriptionPanel(it, player, seekMs, close) }
+                        Panel.COMMENTS -> CommentsPanel(comments, actions, seekMs, close)
+                        Panel.QUEUE -> shown?.let { QueuePanel(it, videoId, actions, close) }
+                        Panel.SETTINGS -> SettingsPanel(player, close)
                         null -> Unit
                     }
                 }
@@ -213,58 +283,164 @@ fun WatchScreen(
     }
 }
 
+/**
+ * The picture and its controls, as YouTube's player: tap for the controls,
+ * double-tap a side to skip ten seconds, swipe down to minimize, swipe up for
+ * full screen, pinch (full screen) to fill or fit the screen.
+ */
 @Composable
-private fun VideoArea(videoId: String, thumbnailUrl: String?, player: WatchPlayer, onCollapse: () -> Unit) {
+private fun VideoArea(
+    videoId: String,
+    thumbnailUrl: String?,
+    player: WatchPlayer,
+    chapters: List<WatchChapter>,
+    seekMs: (Long) -> Unit,
+    onCollapse: () -> Unit,
+    onSettings: () -> Unit,
+    onChapters: () -> Unit,
+    modifier: Modifier,
+) {
+    val scope = rememberCoroutineScope()
     var controls by remember { mutableStateOf(true) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    var fill by remember { mutableStateOf(false) }
+    // -1 / +1 while the "10 seconds" hint shows on that side.
+    var skipHint by remember { mutableIntStateOf(0) }
+    var hintJob by remember { mutableStateOf<Job?>(null) }
+    val latestPlayer by rememberUpdatedState(player)
     LaunchedEffect(controls, player.isPlaying) {
         if (controls && player.isPlaying) {
             delay(3000)
             controls = false
         }
     }
+    LaunchedEffect(player.fullscreen) { if (!player.fullscreen) fill = false }
     val fraction = dragFraction
         ?: if (player.durationMs > 0) (player.position.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
+    val chapter = chapters.lastOrNull { it.startMs <= player.position.positionMs }
+    val density = LocalDensity.current
+    val swipe = with(density) { 72.dp.toPx() }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
-            .pointerInput(Unit) { detectTapGestures { controls = !controls } },
+        modifier.background(Color.Black)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { controls = !controls },
+                    onDoubleTap = { offset ->
+                        val p = latestPlayer
+                        val side = if (offset.x < size.width / 2) -1 else 1
+                        seekMs((p.position.positionMs + side * 10_000L).coerceIn(0L, p.durationMs.coerceAtLeast(0L)))
+                        skipHint = side
+                        hintJob?.cancel()
+                        hintJob = scope.launch { delay(650); skipHint = 0 }
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onDragEnd = {
+                        val p = latestPlayer
+                        when {
+                            dy > swipe && p.fullscreen -> p.onFullscreen(false)
+                            dy > swipe -> onCollapse()
+                            dy < -swipe && !p.fullscreen -> p.onFullscreen(true)
+                        }
+                    },
+                ) { change, amount ->
+                    change.consume()
+                    dy += amount
+                }
+            }
+            .pointerInput(Unit) {
+                // Two fingers only, so a one-finger swipe stays a swipe.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var zoom = 1f
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) {
+                            zoom *= event.calculateZoom()
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (latestPlayer.fullscreen) {
+                        if (zoom > 1.1f) fill = true else if (zoom < 0.9f) fill = false
+                    }
+                }
+            },
     ) {
         AsyncImage(thumbnailUrl ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg", null, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
-        PlayerPlatform.host.MusicVideo(videoId = videoId, fit = true, onRenderedChanged = {}, modifier = Modifier.matchParentSize())
+        PlayerPlatform.host.MusicVideo(videoId = videoId, fit = !fill, onRenderedChanged = {}, modifier = Modifier.matchParentSize())
+        if (skipHint != 0) {
+            Column(
+                Modifier.align(if (skipHint < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(if (skipHint < 0) Icons.Rounded.FastRewind else Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Text("10 seconds", fontSize = 12.sp, color = Color.White)
+            }
+        }
         AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
                 Icon(
                     Icons.Rounded.KeyboardArrowDown, "Minimize", tint = Color.White,
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(40.dp).clip(CircleShape)
-                        .clickable(onClick = onCollapse).padding(6.dp),
+                        .clickable { if (player.fullscreen) player.onFullscreen(false) else onCollapse() }.padding(6.dp),
+                )
+                Icon(
+                    Icons.Rounded.Settings, "Settings", tint = Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(40.dp).clip(CircleShape)
+                        .clickable(onClick = onSettings).padding(8.dp),
                 )
                 Row(
                     Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RoundControl(Icons.Rounded.SkipPrevious, 52, player.onPrevious)
-                    RoundControl(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 64, player.onPlayPause)
-                    RoundControl(Icons.Rounded.SkipNext, 52, player.onNext)
+                    RoundControl(Icons.Rounded.SkipPrevious, 44, player.onPrevious)
+                    RoundControl(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 56, player.onPlayPause)
+                    RoundControl(Icons.Rounded.SkipNext, 44, player.onNext)
                 }
-                Text(
-                    "${clock(player.position.positionMs)} / ${clock(player.durationMs)}",
-                    style = MaterialTheme.typography.labelMedium, color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 14.dp)
-                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                Row(
+                    Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 64.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${clock(player.position.positionMs)} / ${clock(player.durationMs)}",
+                        fontSize = 12.sp, color = Color.White,
+                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    chapter?.let {
+                        Row(
+                            Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).clickable(onClick = onChapters)
+                                .padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(it.title, fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Icon(Icons.Rounded.ChevronRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Icon(
+                    if (player.fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    "Full screen", tint = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).size(40.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f)).clickable { player.onFullscreen(!player.fullscreen) }.padding(7.dp),
                 )
             }
         }
-        // The red bar along the bottom edge; dragged or tapped, it seeks.
+        // The red bar along the bottom edge, cut at the chapters; dragged or tapped, it seeks.
         BoxWithConstraints(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().height(16.dp)
                 .pointerInput(Unit) {
-                    detectTapGestures { offset -> player.onSeek((offset.x / size.width).coerceIn(0f, 1f)) }
+                    detectTapGestures { offset -> latestPlayer.onSeek((offset.x / size.width).coerceIn(0f, 1f)) }
                 }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { offset -> dragFraction = (offset.x / size.width).coerceIn(0f, 1f) },
-                        onDragEnd = { dragFraction?.let(player.onSeek); dragFraction = null },
+                        onDragEnd = { dragFraction?.let(latestPlayer.onSeek); dragFraction = null },
                         onDragCancel = { dragFraction = null },
                     ) { change, _ -> dragFraction = (change.position.x / size.width).coerceIn(0f, 1f) }
                 },
@@ -272,6 +448,14 @@ private fun VideoArea(videoId: String, thumbnailUrl: String?, player: WatchPlaye
             val width = maxWidth
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f)))
             Box(Modifier.align(Alignment.BottomStart).width(width * fraction).height(3.dp).background(YouTubeRed))
+            if (player.durationMs > 0) {
+                chapters.drop(1).forEach { c ->
+                    Box(
+                        Modifier.align(Alignment.BottomStart).offset(x = width * (c.startMs.toFloat() / player.durationMs) - 1.dp)
+                            .width(2.dp).height(3.dp).background(Color.Black),
+                    )
+                }
+            }
             if (controls || dragFraction != null) {
                 Box(
                     Modifier.align(Alignment.BottomStart).offset(x = width * fraction - 7.dp, y = 5.dp)
@@ -311,20 +495,20 @@ private fun Details(
                 Column(
                     Modifier.fillMaxWidth().clickable { onOpen(Panel.DESCRIPTION) }
                         .padding(horizontal = PAGE_GUTTER, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(info.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(info.title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         owner?.let {
-                            Text(it.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                            if (it.verified) Icon(Icons.Rounded.Verified, null, tint = dim, modifier = Modifier.size(14.dp))
+                            Text(it.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                            if (it.verified) Icon(Icons.Rounded.Verified, null, tint = dim, modifier = Modifier.size(12.dp))
                         }
                         Text(
                             listOfNotNull(info.likesText?.let { "$it likes" }, info.viewsShort, info.dateRelative).joinToString("  "),
-                            style = MaterialTheme.typography.bodyMedium, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        Text("more", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("more", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -332,11 +516,11 @@ private fun Details(
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     AsyncImage(
                         owner?.avatarUrl, null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                        modifier = Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { owner?.channelId?.let { id -> actions.channel.onChannel(id, owner.name) } },
                     )
                     WatchSubscribe(subscribed == true, onSubscribe)
@@ -354,20 +538,20 @@ private fun Details(
             item(key = "comments") {
                 val first = comments?.comments?.firstOrNull()
                 Column(
-                    Modifier.padding(horizontal = PAGE_GUTTER, vertical = 16.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                        .clickable { onOpen(Panel.COMMENTS) }.padding(14.dp),
+                    Modifier.padding(horizontal = PAGE_GUTTER, vertical = 14.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .clickable { onOpen(Panel.COMMENTS) }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Comments", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        comments?.countText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = dim) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Comments", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                        comments?.countText?.let { Text(it, fontSize = 13.sp, color = dim) }
                     }
                     if (first != null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(first.avatarUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.size(28.dp).clip(CircleShape))
+                            AsyncImage(first.avatarUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.size(24.dp).clip(CircleShape))
                             Text(
-                                "${first.author}  ${first.text}", style = MaterialTheme.typography.bodyMedium,
+                                richText(first.text), fontSize = 13.sp, lineHeight = 17.sp,
                                 color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -404,11 +588,11 @@ private fun Details(
                 Column(Modifier.weight(1f)) {
                     Text(
                         next?.let { "Next: ${it.title}" } ?: list.title,
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "${list.title} • ${list.currentIndex + 1}/${list.total ?: list.videos.size}",
-                        style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1,
+                        fontSize = 12.sp, color = dim, maxLines = 1,
                     )
                 }
                 Icon(Icons.Rounded.KeyboardArrowUp, null, tint = MaterialTheme.colorScheme.onSurface)
@@ -422,28 +606,79 @@ private fun WatchSubscribe(subscribed: Boolean, onClick: () -> Unit) {
     val bg = if (subscribed) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.onSurface
     val fg = if (subscribed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface
     Row(
-        Modifier.height(36.dp).clip(CircleShape).background(bg).clickable(onClick = onClick).padding(horizontal = 14.dp),
+        Modifier.height(32.dp).clip(CircleShape).background(bg).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (subscribed) "Subscribed" else "Subscribe", style = MaterialTheme.typography.labelLarge, color = fg)
-        if (subscribed) Icon(Icons.Rounded.KeyboardArrowDown, null, tint = fg, modifier = Modifier.size(18.dp))
+        Text(if (subscribed) "Subscribed" else "Subscribe", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = fg)
+        if (subscribed) Icon(Icons.Rounded.KeyboardArrowDown, null, tint = fg, modifier = Modifier.size(16.dp))
     }
 }
 
 @Composable
 private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick).padding(8.dp))
+    Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick).padding(8.dp))
 }
 
-/** The panel under the picture: a handle, then whatever was opened. */
+/**
+ * The panel under the picture: a handle, then whatever was opened. Pulled
+ * down — by the handle, or by a list already at its top — it closes.
+ */
 @Composable
-private fun PanelFrame(content: @Composable () -> Unit) {
+private fun PanelFrame(onClose: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var height by remember { mutableIntStateOf(0) }
+    val latestClose by rememberUpdatedState(onClose)
+    val settle: (Float) -> Unit = { velocity ->
+        if (dragPx > height * 0.25f || velocity > 1800f) {
+            latestClose()
+        } else {
+            scope.launch { animate(dragPx, 0f) { value, _ -> dragPx = value } }
+        }
+    }
+    val pull = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && dragPx > 0f) {
+                    val used = maxOf(available.y, -dragPx)
+                    dragPx += used
+                    return Offset(0f, used)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    dragPx += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragPx > 0f) {
+                    settle(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     Column(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .background(MaterialTheme.colorScheme.background),
+        Modifier.fillMaxSize()
+            .onSizeChanged { height = it.height }
+            .graphicsLayer { translationY = dragPx }
+            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .draggable(
+                state = rememberDraggableState { delta -> dragPx = (dragPx + delta).coerceAtLeast(0f) },
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity -> settle(velocity) },
+            )
+            .nestedScroll(pull),
     ) {
         Box(
-            Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).width(40.dp).height(4.dp)
+            Modifier.padding(top = 8.dp, bottom = 4.dp).align(Alignment.CenterHorizontally).width(36.dp).height(4.dp)
                 .clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)),
         )
         content()
@@ -452,52 +687,120 @@ private fun PanelFrame(content: @Composable () -> Unit) {
 
 @Composable
 private fun PanelHeader(title: String, onBack: (() -> Unit)? = null, trailing: String? = null, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack).padding(10.dp))
         }
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).padding(start = if (onBack == null) 12.dp else 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        trailing?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)) }
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(start = if (onBack == null) 10.dp else 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        trailing?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)) }
         Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose).padding(10.dp))
     }
-    Box(Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outline))
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
+}
+
+/** Playback speed, the one player setting the app can change for a YouTube video. */
+@Composable
+private fun SettingsPanel(player: WatchPlayer, onClose: () -> Unit) {
+    PanelHeader("Playback speed", onClose = onClose)
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) { speed ->
+            val on = speed == player.speed
+            Row(
+                Modifier.fillMaxWidth().clickable { player.onSpeed(speed); onClose() }.padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(32.dp)) {
+                    if (on) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                }
+                Text(if (speed == 1f) "Normal" else "${speed}x".replace(".0x", "x"), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
 }
 
 @Composable
-private fun DescriptionPanel(info: WatchInfo, onClose: () -> Unit) {
+private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long) -> Unit, onClose: () -> Unit) {
     var all by remember { mutableStateOf(false) }
+    val on = MaterialTheme.colorScheme.onSurface
+    val dim = on.copy(alpha = 0.6f)
     PanelHeader("Description", onClose = onClose)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(PAGE_GUTTER)) {
-        item {
-            Text(info.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.W700), color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(16.dp))
-            val year = info.dateFull?.takeLast(4)
-            val day = info.dateFull?.substringBefore(',')
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Stat(info.likesText ?: "–", "Likes", Modifier.weight(1f))
-                Stat(info.viewsFull?.removeSuffix(" views") ?: info.viewsShort ?: "–", "Views", Modifier.weight(1.3f))
-                Stat(year ?: "–", day ?: "", Modifier.weight(1f))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp)) {
+        item(key = "head") {
+            Column(Modifier.padding(horizontal = PAGE_GUTTER)) {
+                Text(info.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = on)
+                Spacer(Modifier.height(14.dp))
+                val year = info.dateFull?.takeLast(4)
+                val day = info.dateFull?.substringBefore(',')
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stat(info.likesText ?: "–", "Likes", Modifier.weight(1f))
+                    Stat(info.viewsFull?.removeSuffix(" views") ?: info.viewsShort ?: "–", "Views", Modifier.weight(1.3f))
+                    Stat(day ?: "–", year ?: "", Modifier.weight(1f))
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            info.description?.takeIf { it.isNotBlank() }?.let { text ->
+        }
+        info.description?.takeIf { it.isNotBlank() }?.let { text ->
+            item(key = "text") {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(16.dp),
+                    Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(14.dp),
                 ) {
-                    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                    Text(richText(text), fontSize = 14.sp, lineHeight = 20.sp, color = on,
                         maxLines = if (all) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
                     if (!all) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "See more", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().clip(CircleShape)
-                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), CircleShape)
-                                .clickable { all = true }.padding(vertical = 10.dp),
-                        )
+                        Text("...more", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on,
+                            modifier = Modifier.padding(top = 6.dp).clickable { all = true })
+                    }
+                }
+            }
+        }
+        if (info.chapters.isNotEmpty()) {
+            item(key = "chapters-title") {
+                Row(Modifier.padding(start = PAGE_GUTTER, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Chapters", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = on)
+                    Icon(Icons.Rounded.ChevronRight, null, tint = on)
+                }
+            }
+            item(key = "chapters") {
+                val current = info.chapters.lastOrNull { it.startMs <= player.position.positionMs }
+                LazyRow(contentPadding = PaddingValues(horizontal = PAGE_GUTTER), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(info.chapters, key = { it.startMs }) { c ->
+                        Column(Modifier.width(156.dp).clickable { seekMs(c.startMs) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AsyncImage(
+                                c.thumbnailUrl, null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .then(if (c == current) Modifier.border(2.dp, on, RoundedCornerShape(8.dp)) else Modifier),
+                            )
+                            Text(
+                                clock(c.startMs), fontSize = 12.sp, color = LinkBlue,
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(LinkBlue.copy(alpha = 0.15f)).padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                            Text(c.title, fontSize = 14.sp, lineHeight = 18.sp, color = on, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        info.attributeSections.forEachIndexed { index, section ->
+            item(key = "attrs:$index") {
+                Column(Modifier.padding(top = 24.dp)) {
+                    Text(section.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = on, modifier = Modifier.padding(horizontal = PAGE_GUTTER))
+                    section.subtitle?.let { Text(it, fontSize = 13.sp, color = dim, modifier = Modifier.padding(horizontal = PAGE_GUTTER)) }
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = PAGE_GUTTER), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(section.items) { a ->
+                            Column(
+                                Modifier.width(132.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                AsyncImage(a.imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
+                                Text(a.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                a.subtitle?.let { Text(it, fontSize = 12.sp, color = dim, maxLines = 1) }
+                            }
+                        }
                     }
                 }
             }
@@ -508,36 +811,61 @@ private fun DescriptionPanel(info: WatchInfo, onClose: () -> Unit) {
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-            .padding(vertical = 12.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
     }
 }
 
+/** A list of comments that asks for the next page as it nears its end, so nothing loads before it is scrolled to. */
 @Composable
-private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
+private fun rememberPaged(first: CommentsPage?, load: suspend (String) -> CommentsPage?): Pair<LazyListState, androidx.compose.runtime.State<PagedComments>> {
     val listState = rememberLazyListState()
+    val state = remember(first) { mutableStateOf(PagedComments(first?.comments.orEmpty(), first?.continuation, false)) }
+    LaunchedEffect(listState, first) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 3
+        }.collect { nearEnd ->
+            val now = state.value
+            val token = now.continuation ?: return@collect
+            if (!nearEnd || now.loading) return@collect
+            state.value = now.copy(loading = true)
+            val more = load(token)
+            state.value = PagedComments(now.comments + more?.comments.orEmpty(), more?.continuation, false)
+        }
+    }
+    return listState to state
+}
+
+private data class PagedComments(val comments: List<Comment>, val continuation: String?, val loading: Boolean)
+
+@Composable
+private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, seekMs: (Long) -> Unit, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var page by remember(first) { mutableStateOf(first) }
     var sort by remember(first) { mutableStateOf(first?.sorts?.firstOrNull { it.selected }?.title ?: first?.sorts?.firstOrNull()?.title) }
     var thread by remember { mutableStateOf<Comment?>(null) }
-    var replies by remember { mutableStateOf<CommentsPage?>(null) }
-    var loadingMore by remember { mutableStateOf(false) }
+    var repliesFirst by remember { mutableStateOf<CommentsPage?>(null) }
 
     val openThread = thread
     if (openThread != null) {
         BackHandler { thread = null }
         PanelHeader("Replies", onBack = { thread = null }, onClose = onClose)
-        LazyColumn(Modifier.fillMaxSize()) {
-            item(key = "parent") { CommentRow(openThread, onReplies = null) }
-            val shown = replies
-            if (shown == null) item(key = "loading") { Loading() }
-            else itemsIndexed(shown.comments, key = { i, c -> "r:$i:${c.commentId}" }) { _, reply ->
-                Box(Modifier.padding(start = 40.dp)) { CommentRow(reply, onReplies = null) }
+        val loaded = repliesFirst
+        if (loaded == null) { Loading(); return }
+        val (listState, paged) = rememberPaged(loaded) { actions.comments(it) }
+        val shown = paged.value
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "parent") { CommentRow(openThread, seekMs, onReplies = null, line = ThreadLine.PARENT) }
+            itemsIndexed(shown.comments, key = { i, c -> "r:$i:${c.commentId}" }) { i, reply ->
+                val last = i == shown.comments.lastIndex && shown.continuation == null
+                CommentRow(reply, seekMs, onReplies = null, line = if (last) ThreadLine.LAST_REPLY else ThreadLine.REPLY)
             }
+            if (shown.loading) item(key = "more") { Loading() }
         }
         return
     }
@@ -552,7 +880,7 @@ private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, onClose: 
             shown.sorts.forEach { chip: FeedChip ->
                 val on = chip.title == sort
                 Text(
-                    chip.title, style = MaterialTheme.typography.titleMedium,
+                    chip.title, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
@@ -561,80 +889,155 @@ private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, onClose: 
                             sort = chip.title
                             scope.launch { actions.comments(token)?.let { page = it.copy(sorts = shown.sorts) } }
                         }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
     }
-    LaunchedEffect(listState, shown.continuation) {
-        androidx.compose.runtime.snapshotFlow {
-            val layout = listState.layoutInfo
-            (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 3
-        }.collect { nearEnd ->
-            val now = page ?: return@collect
-            val token = now.continuation ?: return@collect
-            if (!nearEnd || loadingMore) return@collect
-            loadingMore = true
-            val more = actions.comments(token)
-            page = now.copy(comments = now.comments + more?.comments.orEmpty(), continuation = more?.continuation)
-            loadingMore = false
-        }
-    }
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        itemsIndexed(shown.comments, key = { i, c -> "c:$i:${c.commentId}" }) { _, comment ->
-            CommentRow(comment, onReplies = comment.repliesToken?.let { token ->
+    val (listState, paged) = rememberPaged(shown) { actions.comments(it) }
+    val list = paged.value
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+        itemsIndexed(list.comments, key = { i, c -> "c:$i:${c.commentId}" }) { _, comment ->
+            CommentRow(comment, seekMs, onReplies = comment.repliesToken?.let { token ->
                 {
                     thread = comment
-                    replies = null
-                    scope.launch { replies = actions.comments(token) }
+                    repliesFirst = null
+                    scope.launch { repliesFirst = actions.comments(token) ?: CommentsPage(null, emptyList(), null, emptyList()) }
                 }
             })
         }
-        if (loadingMore) item(key = "more") { Loading() }
+        if (list.loading) item(key = "more") { Loading() }
     }
 }
 
+/** Where a row sits in a thread, for the line YouTube draws down from the parent's avatar. */
+private enum class ThreadLine { NONE, PARENT, REPLY, LAST_REPLY }
+
+private val ThreadStart = PAGE_GUTTER
+private val ParentAvatar = 24.dp
+private val ReplyAvatar = 20.dp
+private val ReplyIndent = 30.dp
+
 @Composable
-private fun CommentRow(comment: Comment, onReplies: (() -> Unit)?) {
-    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-    Row(Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun CommentRow(comment: Comment, seekMs: (Long) -> Unit, onReplies: (() -> Unit)?, line: ThreadLine = ThreadLine.NONE) {
+    val on = MaterialTheme.colorScheme.onSurface
+    val dim = on.copy(alpha = 0.6f)
+    val lineColor = on.copy(alpha = 0.25f)
+    val reply = line == ThreadLine.REPLY || line == ThreadLine.LAST_REPLY
+    val avatar = if (reply) ReplyAvatar else ParentAvatar
+    val hasReplies = onReplies != null && comment.replyCount != null
+    // Where the "N replies" row's middle sits, for the elbow into it.
+    var repliesY by remember { mutableStateOf<Float?>(null) }
+    Column(
+        Modifier.fillMaxWidth()
+            .drawBehind {
+                val stroke = 1.dp.toPx()
+                val parentX = (ThreadStart + ParentAvatar / 2).toPx()
+                val curve = 10.dp.toPx()
+                when (line) {
+                    ThreadLine.PARENT -> drawLine(lineColor, Offset(parentX, (14.dp + ParentAvatar + 4.dp).toPx()), Offset(parentX, size.height), stroke)
+                    ThreadLine.REPLY, ThreadLine.LAST_REPLY -> {
+                        val avatarMid = (14.dp + ReplyAvatar / 2).toPx()
+                        val avatarLeft = (ThreadStart + ReplyIndent).toPx()
+                        val path = Path().apply {
+                            moveTo(parentX, 0f)
+                            lineTo(parentX, avatarMid - curve)
+                            quadraticTo(parentX, avatarMid, parentX + curve, avatarMid)
+                            lineTo(avatarLeft - 4.dp.toPx(), avatarMid)
+                        }
+                        drawPath(path, lineColor, style = Stroke(stroke))
+                        if (line == ThreadLine.REPLY) drawLine(lineColor, Offset(parentX, avatarMid - curve), Offset(parentX, size.height), stroke)
+                    }
+                    ThreadLine.NONE -> repliesY?.let { y ->
+                        val top = (14.dp + ParentAvatar + 4.dp).toPx()
+                        val path = Path().apply {
+                            moveTo(parentX, top)
+                            lineTo(parentX, y - curve)
+                            quadraticTo(parentX, y, parentX + curve, y)
+                            lineTo((ThreadStart + ParentAvatar + 12.dp).toPx() - 4.dp.toPx(), y)
+                        }
+                        drawPath(path, lineColor, style = Stroke(stroke))
+                    }
+                }
+            },
+    ) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(start = ThreadStart + if (reply) ReplyIndent else 0.dp, end = 4.dp, top = 14.dp, bottom = if (hasReplies) 4.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         AsyncImage(comment.avatarUrl, null, contentScale = ContentScale.Crop,
-            modifier = Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            modifier = Modifier.size(avatar).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             comment.pinnedText?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.PushPin, null, tint = dim, modifier = Modifier.size(14.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = dim)
+                    Icon(Icons.Rounded.PushPin, null, tint = dim, modifier = Modifier.size(12.dp))
+                    Text(it, fontSize = 12.sp, color = dim)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    comment.author, style = MaterialTheme.typography.bodySmall,
+                    comment.author, fontSize = 12.sp,
                     color = if (comment.isCreator) MaterialTheme.colorScheme.surface else dim,
-                    modifier = if (comment.isCreator) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.onSurface).padding(horizontal = 8.dp, vertical = 2.dp) else Modifier,
+                    modifier = if (comment.isCreator) Modifier.clip(CircleShape).background(on).padding(horizontal = 6.dp, vertical = 1.dp) else Modifier,
                 )
-                comment.publishedText?.let { Text("• $it", style = MaterialTheme.typography.bodySmall, color = dim) }
+                comment.publishedText?.let { Text("• $it", fontSize = 12.sp, color = dim) }
             }
-            Text(comment.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Outlined.ThumbUp, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-                    comment.likesText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface) }
-                }
-                Icon(Icons.Outlined.ThumbDown, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-                Icon(Icons.Outlined.ChatBubbleOutline, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-            }
-            if (onReplies != null && comment.replyCount != null) {
-                Row(
-                    Modifier.clip(CircleShape).clickable(onClick = onReplies).padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("${comment.replyCount} replies", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurface)
-                }
+            val text = richText(comment.text)
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            Text(
+                text, fontSize = 14.sp, lineHeight = 20.sp, color = on, onTextLayout = { layout = it },
+                modifier = Modifier.pointerInput(text) {
+                    detectTapGestures { pos ->
+                        val offset = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
+                        text.getStringAnnotations(TIME_TAG, offset, offset).firstOrNull()?.item?.toLongOrNull()?.let(seekMs)
+                    }
+                },
+            )
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.ThumbUp, null, tint = on, modifier = Modifier.size(18.dp))
+                Text(comment.likesText.orEmpty(), fontSize = 12.sp, color = on, modifier = Modifier.padding(start = 6.dp).width(36.dp))
+                Icon(Icons.Outlined.ThumbDown, null, tint = on, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(36.dp))
+                Icon(Icons.Outlined.ChatBubbleOutline, null, tint = on, modifier = Modifier.size(18.dp))
             }
         }
+        Icon(Icons.Rounded.MoreVert, null, tint = on, modifier = Modifier.size(20.dp))
     }
+    if (hasReplies) {
+        Row(
+            Modifier.padding(start = ThreadStart + ParentAvatar + 12.dp, bottom = 10.dp)
+                .onGloballyPositioned { coords -> repliesY = coords.positionInParent().y + coords.size.height / 2f }
+                .clip(CircleShape).clickable(onClick = onReplies!!).padding(vertical = 4.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${comment.replyCount} replies", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on)
+            Icon(Icons.Rounded.ChevronRight, null, tint = on, modifier = Modifier.size(20.dp))
+        }
+    }
+    }
+}
+
+private val LinkBlue = Color(0xFF3EA6FF)
+private const val TIME_TAG = "time"
+private val RichPattern = Regex("""(@[\w.\-]+)|(#[\w]+)|(https?://\S+)|(\b\d{1,2}:\d{2}(?::\d{2})?\b)""")
+
+/** @mentions, #tags, links and timestamps in YouTube's blue; a timestamp carries its time for a tap to seek to. */
+private fun richText(text: String): AnnotatedString = buildAnnotatedString {
+    var at = 0
+    RichPattern.findAll(text).forEach { m ->
+        append(text.substring(at, m.range.first))
+        val time = m.groups[4]?.value
+        if (time != null) {
+            val ms = time.split(':').fold(0L) { total, part -> total * 60 + (part.toLongOrNull() ?: 0L) } * 1000
+            pushStringAnnotation(TIME_TAG, ms.toString())
+        }
+        withStyle(SpanStyle(color = LinkBlue)) { append(m.value) }
+        if (time != null) pop()
+        at = m.range.last + 1
+    }
+    append(text.substring(at))
 }
 
 @Composable
