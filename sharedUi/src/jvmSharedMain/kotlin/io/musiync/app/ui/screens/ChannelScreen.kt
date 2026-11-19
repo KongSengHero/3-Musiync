@@ -611,7 +611,7 @@ private fun ShortsRow(shorts: List<ChannelItem.Short>, actions: ChannelActions) 
 }
 
 @Composable
-private fun ChannelRow(channel: ChannelItem.Channel, onOpen: () -> Unit, onSubscribe: (String, Boolean) -> Unit) {
+internal fun ChannelRow(channel: ChannelItem.Channel, onOpen: () -> Unit, onSubscribe: (String, Boolean) -> Unit) {
     var subscribed by remember(channel.channelId) { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,

@@ -117,6 +117,10 @@ object YouTubeChannelParser {
                         key == "lockupViewModel" -> add(into, o?.let(::fromLockup))
                         key == "shortsLockupViewModel" || key == "reelItemRenderer" -> add(into, o?.let(::short))
                         key == "gridChannelRenderer" || key == "channelRenderer" -> add(into, o?.let(::channel))
+                        // Search's card for the channel itself, at the top of the results.
+                        key == "officialCardViewModel" -> add(into, o?.let(::officialCard))
+                        key == "playlistVideoRenderer" ->
+                            add(into, o?.let(YouTubeFeedParser::fromVideoRenderer)?.let(ChannelItem::Video))
                         key == "gridPlaylistRenderer" || key == "playlistRenderer" -> add(into, o?.let(::oldPlaylist))
                         key == "backstagePostRenderer" -> add(into, o?.let(::post))
                         key == "chipViewModel" -> o?.let(::chip)?.let(chips::add)
@@ -265,6 +269,19 @@ object YouTubeChannelParser {
             handle = handle,
             subscribersText = listOfNotNull(second, third).firstOrNull { !it.startsWith("@") && "subscriber" in it },
             avatarUrl = largestThumb(o["thumbnail"]),
+        )
+    }
+
+    private fun officialCard(o: JsonObject): ChannelItem? {
+        val head = findAll(o["header"] ?: return null, "pageHeaderViewModel").firstOrNull() ?: return null
+        val parts = findAll(head, "contentMetadataViewModel").firstOrNull()?.arr("metadataRows").orEmpty()
+            .flatMap { row -> row.obj()?.arr("metadataParts").orEmpty().mapNotNull { text(it.obj()?.get("text")) } }
+        return ChannelItem.Channel(
+            channelId = YouTubeFeedParser.channelIdIn(head.obj("title") ?: head) ?: return null,
+            title = text(head.obj("title")?.obj("dynamicTextViewModel")?.get("text")) ?: return null,
+            handle = parts.firstOrNull { it.startsWith("@") },
+            subscribersText = parts.firstOrNull { "subscriber" in it },
+            avatarUrl = findAll(head.obj("image") ?: JsonObject(emptyMap()), "image").firstOrNull()?.let(::largestSource),
         )
     }
 

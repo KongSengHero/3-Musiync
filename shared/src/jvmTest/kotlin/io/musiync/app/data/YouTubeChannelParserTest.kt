@@ -18,7 +18,8 @@ import kotlin.test.assertTrue
  */
 class YouTubeChannelParserTest {
     private fun page(name: String): ChannelPage {
-        val stream = javaClass.getResourceAsStream("/youtube/channel_$name.json.gz")!!
+        val file = if (name.startsWith("search")) name else "channel_$name"
+        val stream = javaClass.getResourceAsStream("/youtube/$file.json.gz")!!
         val json = GZIPInputStream(stream).bufferedReader(Charsets.UTF_8).use { it.readText() }
         return YouTubeChannelParser.parse(Json.parseToJsonElement(json))
     }
@@ -91,5 +92,22 @@ class YouTubeChannelParserTest {
         assertTrue(posts.size >= 5)
         assertTrue(posts.first().text.isNotBlank())
         assertNotNull(posts.first().likesText)
+    }
+
+    @Test fun searchLeadsWithTheChannelAndVideosHaveAvatars() {
+        val all = page("search_all")
+        val channel = all.items.first() as ChannelItem.Channel
+        assertEquals("TheFatRat", channel.title)
+        assertEquals("UCa_UMppcMsHIzb5LDx1u9zQ", channel.channelId)
+        assertEquals("@TheFatRat", channel.handle)
+        assertTrue(channel.subscribersText!!.contains("subscribers"))
+        assertNotNull(channel.avatarUrl)
+        val videos = all.items.filterIsInstance<ChannelItem.Video>().map { it.video }
+        assertTrue(videos.size >= 10)
+        assertTrue(videos.all { it.channelAvatarUrl != null && it.channelId != null }, videos.first().toString())
+        assertTrue(all.items.any { it is ChannelItem.Playlist })
+        assertNotNull(all.continuation)
+        val onlyVideos = page("search_videos").items
+        assertTrue(onlyVideos.size >= 15 && onlyVideos.all { it is ChannelItem.Video })
     }
 }

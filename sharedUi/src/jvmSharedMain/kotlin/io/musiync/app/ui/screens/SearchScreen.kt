@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import io.musiync.app.ui.components.PillSegmentedControl
 import io.musiync.app.ui.components.PlaylistCard
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import io.musiync.app.ui.components.CollectionTile
 import io.musiync.app.ui.components.SongCard
 import io.musiync.app.ui.components.VideoCard
@@ -178,6 +180,10 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    /** youtube.com's results for All and Videos; drawn in place of [results]' rows when set. */
+    youtubeResults: io.musiync.app.data.innertube.ChannelPage? = null,
+    /** What youtube.com's rows do when tapped: the channel page's own actions. */
+    youtubeActions: ChannelActions? = null,
     /** A video card's avatar or channel name: (channel id, name). */
     onChannelClick: (String, String) -> Unit = { _, _ -> },
     /** Words searched on YouTube, newest first; listed before the tapped results. */
@@ -355,6 +361,8 @@ fun SearchScreen(
                 }
                 results is UiState.Loading -> songListSkeleton(circular = filter == SearchFilter.ARTISTS)
                 results is UiState.Error -> item { MessageState(results.message) }
+                results is UiState.Success && youtubeResults != null && youtubeActions != null ->
+                    youtubeSearchResults(youtubeResults, youtubeActions, onChannelClick)
                 results is UiState.Success -> {
                     val tracks = results.data
                         .mapNotNull { row -> when (row) {
@@ -1160,3 +1168,67 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
 
 /** How far an addon row the quality setting won't play is dimmed; Material's disabled level. */
 private const val BLOCKED_ROW_ALPHA = 0.38f
+
+/**
+ * youtube.com's results, the way the YouTube app lists them: the channel's own
+ * row on top, every video a full card with its channel's avatar, playlists as
+ * stacked cards. Shorts are left out; shelves follow with their headings.
+ */
+private fun LazyListScope.youtubeSearchResults(
+    page: io.musiync.app.data.innertube.ChannelPage,
+    actions: ChannelActions,
+    onChannelClick: (String, String) -> Unit,
+) {
+    fun LazyListScope.row(key: String, item: io.musiync.app.data.innertube.ChannelItem) {
+        when (item) {
+            is io.musiync.app.data.innertube.ChannelItem.Channel -> item(key = key) {
+                val scope = rememberCoroutineScope()
+                ChannelRow(
+                    item,
+                    onOpen = { onChannelClick(item.channelId, item.title) },
+                    onSubscribe = { id, want -> scope.launch { actions.subscribe(id, want) } },
+                )
+            }
+            is io.musiync.app.data.innertube.ChannelItem.Video -> item(key = key) {
+                val video = item.video
+                VideoCard(
+                    title = video.title,
+                    channel = video.channel,
+                    meta = listOfNotNull(video.viewsText, video.publishedText).joinToString(" · "),
+                    thumbnailUrl = video.thumbnailUrl,
+                    avatarUrl = video.channelAvatarUrl,
+                    durationText = video.durationText,
+                    isLive = video.isLive,
+                    onClick = { actions.onVideo(video) },
+                    onLongPress = { actions.onVideoMore(video) },
+                    onChannelClick = video.channelId?.let { id -> { onChannelClick(id, video.channel) } },
+                )
+            }
+            is io.musiync.app.data.innertube.ChannelItem.Playlist -> item(key = key) {
+                PlaylistCard(
+                    title = item.title,
+                    subtitle = listOfNotNull(item.subtitle, item.countText).joinToString(" • "),
+                    thumbnailUrl = item.thumbnailUrl,
+                    onClick = { actions.onPlaylist(item) },
+                )
+            }
+            else -> Unit
+        }
+    }
+    page.items.forEachIndexed { index, item -> row("yt:$index", item) }
+    page.sections.forEachIndexed { s, section ->
+        val rows = section.items.filter { it is io.musiync.app.data.innertube.ChannelItem.Video }
+        if (rows.isEmpty()) return@forEachIndexed
+        section.title?.let { title ->
+            item(key = "yt-section:$s") {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 8.dp, bottom = 10.dp),
+                )
+            }
+        }
+        rows.forEachIndexed { index, item -> row("yt-section:$s:$index", item) }
+    }
+}

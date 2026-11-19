@@ -3134,6 +3134,8 @@ private fun BitChordApp(
                             onSuggestionClick = searchForPage,
                             queryHistory = viewModel.queryHistory.collectAsStateWithLifecycle().value,
                             onChannelClick = openChannel,
+                            youtubeResults = viewModel.youtubeSearch.collectAsStateWithLifecycle().value,
+                            youtubeActions = channelActions,
                             onQueryHistoryRemove = viewModel::removeQuerySearch,
                             onHistoryClick = { entity ->
                                 // Tap a history entity: navigate to it or play it directly.

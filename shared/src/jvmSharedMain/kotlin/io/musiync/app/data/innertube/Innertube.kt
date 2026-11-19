@@ -572,6 +572,16 @@ object Innertube {
         params?.let { put("params", it) }
     }
 
+    /** youtube.com's search; [params] narrows it (`EgIQAQ==` is videos only). Read with [YouTubeChannelParser]. */
+    suspend fun youtubeSearch(query: String, params: String? = null): JsonObject = postYoutube("search") {
+        put("query", query)
+        params?.let { put("params", it) }
+    }
+
+    suspend fun youtubeSearchContinuation(token: String): JsonObject = postYoutube("search") {
+        put("continuation", token)
+    }
+
     /** Subscribes the signed-in account to [channelId], or unsubscribes it. */
     suspend fun youtubeSubscribe(channelId: String, subscribe: Boolean): JsonObject =
         postYoutube(if (subscribe) "subscription/subscribe" else "subscription/unsubscribe") {

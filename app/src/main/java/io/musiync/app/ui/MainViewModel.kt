@@ -46,6 +46,8 @@ import io.musiync.app.data.innertube.FeedChip
 import io.musiync.app.data.innertube.FeedVideo
 import io.musiync.app.data.innertube.Innertube
 import io.musiync.app.data.innertube.YouTubeFeedParser
+import io.musiync.app.data.innertube.ChannelPage
+import io.musiync.app.data.innertube.YouTubeChannelParser
 import io.musiync.app.data.innertube.PlaybackTracker
 import io.musiync.app.data.innertube.StreamResolver
 import io.musiync.app.auth.CapturedSession
@@ -2370,6 +2372,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSearchPipeline() = viewModelScope.launch {
         searchRequests
             .collectLatest { request ->
+                // All and Videos are youtube.com's own search: the channel on
+                // top, videos with their channels' avatars. Failing that, they
+                // fall through to YouTube Music's like the other tabs.
+                _youtubeSearch.value = null
+                youtubeSearchToken = null
+                if (request.filter == SearchFilter.ALL || request.filter == SearchFilter.VIDEOS) {
+                    _results.value = UiState.Loading
+                    val page = withContext(Dispatchers.IO) {
+                        runCatching {
+                            YouTubeChannelParser.parse(
+                                Innertube.youtubeSearch(
+                                    request.query,
+                                    if (request.filter == SearchFilter.VIDEOS) "EgIQAQ==" else null,
+                                ),
+                            )
+                        }.getOrNull()
+                    }
+                    if (request.requestId != newestRequestId.get()) return@collectLatest
+                    if (page != null && (page.items.isNotEmpty() || page.sections.isNotEmpty())) {
+                        _youtubeSearch.value = page
+                        youtubeSearchToken = page.continuation
+                        _results.value = UiState.Success(emptyList())
+                        return@collectLatest
+                    }
+                }
                 val key = cacheKey(request.query, request.filter)
                 // Something to look at immediately: the exact answer if this
                 // query has been run before, otherwise the closest earlier
@@ -2410,7 +2437,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * deliberately separate from the first-page request: waiting for every
      * continuation was the reason a search sat on a spinner for seconds.
      */
+    private val _youtubeSearch = MutableStateFlow<ChannelPage?>(null)
+
+    /** youtube.com's results for All and Videos; null when the page is YouTube Music's. */
+    val youtubeSearch: StateFlow<ChannelPage?> = _youtubeSearch.asStateFlow()
+    private var youtubeSearchToken: String? = null
+
     fun loadMoreSearchResults() {
+        _youtubeSearch.value?.let { shown ->
+            val token = youtubeSearchToken ?: return
+            if (_searchLoadingMore.value) return
+            _searchLoadingMore.value = true
+            viewModelScope.launch {
+                val more = withContext(Dispatchers.IO) {
+                    runCatching { YouTubeChannelParser.parse(Innertube.youtubeSearchContinuation(token)) }.getOrNull()
+                }
+                if (_youtubeSearch.value === shown && more != null) {
+                    _youtubeSearch.value = shown.copy(items = shown.items + more.items, sections = shown.sections + more.sections)
+                    youtubeSearchToken = more.continuation
+                }
+                _searchLoadingMore.value = false
+            }
+            return
+        }
         val session = searchSession ?: return
         val token = session.continuation ?: return
         if (_searchLoadingMore.value) return
