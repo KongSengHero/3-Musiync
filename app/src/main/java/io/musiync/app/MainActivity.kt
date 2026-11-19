@@ -926,7 +926,7 @@ private fun BitChordApp(
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     // Height of the chip rows under the search bar; see the bar's belowBar.
-    var searchChipsHeight by remember { mutableStateOf(0.dp) }
+    var barChipsHeight by remember { mutableStateOf(0.dp) }
     // Every submitted search is a page of its own. From the entry page the
     // entry page is replaced, so one Back leaves search instead of landing
     // on an empty field.
@@ -959,6 +959,9 @@ private fun BitChordApp(
     // Home is youtube.com's own feed while it can be had; see YouTubeHomeScreen.
     val youtubeFeed by viewModel.youtubeFeed.collectAsStateWithLifecycle()
     LaunchedEffect(signedIn) { viewModel.loadYouTubeFeed() }
+    val homeChips = (youtubeFeed as? MainViewModel.YouTubeFeedState.Ready)?.chips.orEmpty()
+    // Home's topics ride in the bar (see belowBar) while YouTube's feed is the page.
+    val homeChipsShown = route == null && detail == null && selectedTab == TAB_HOME && homeChips.isNotEmpty()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -3181,7 +3184,7 @@ private fun BitChordApp(
                             // suggestions and filters, and a gap reads as a break.
                             // The source and filter chips are in the bar too (its
                             // belowBar row), so the page starts under them.
-                            topPadding = topBarHeight() + 4.dp + searchChipsHeight,
+                            topPadding = topBarHeight() + 4.dp + barChipsHeight,
                             showField = false,
                             showFilters = false,
                             searchingLibrary = searchSource == SearchSource.LIBRARY,
@@ -3701,16 +3704,16 @@ private fun BitChordApp(
                                 val ready = youtubeFeed as? MainViewModel.YouTubeFeedState.Ready
                                 YouTubeHomeScreen(
                                     videos = ready?.videos.orEmpty(),
-                                    chips = ready?.chips.orEmpty(),
-                                    selectedChip = ready?.selectedChip,
-                                    loading = ready == null,
+                                    loading = ready == null || ready.videos.isEmpty(),
                                     loadingMore = ready?.loadingMore == true,
                                     listState = homeListState,
-                                    contentPadding = listPadding,
+                                    contentPadding = PaddingValues(
+                                        top = listPadding.calculateTopPadding() + if (homeChipsShown) barChipsHeight else 0.dp,
+                                        bottom = listPadding.calculateBottomPadding(),
+                                    ),
                                     refreshing = false,
                                     onRefresh = { viewModel.loadYouTubeFeed() },
                                     pullState = homePull,
-                                    onChip = { chip -> viewModel.loadYouTubeFeed(chip) },
                                     onVideoClick = playYouTubeVideo,
                                     onVideoLongPress = { video -> openSongMenu(video.asSong()) },
                                     onChannelClick = { video -> video.channelId?.let { openChannel(it, video.channel) } },
@@ -3937,7 +3940,7 @@ private fun BitChordApp(
                 if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
-                        extraHeight = if (route is AppRoute.Search) searchChipsHeight else 0.dp,
+                        extraHeight = if (route is AppRoute.Search || homeChipsShown) barChipsHeight else 0.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .rotate(180f)
@@ -3947,7 +3950,7 @@ private fun BitChordApp(
                     TopFadeBlur(
                         hazeState = hazeState,
                         pageColor = chromePageColor,
-                        extraHeight = if (route is AppRoute.Search) searchChipsHeight else 0.dp,
+                        extraHeight = if (route is AppRoute.Search || homeChipsShown) barChipsHeight else 0.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .graphicsLayer { alpha = topFadeAlpha },
@@ -4057,17 +4060,18 @@ private fun BitChordApp(
                     // Search's source switcher and YouTube filters ride in the
                     // bar, under the field, so Liquid Glass can sample the
                     // results scrolling beneath them like the field's pill.
-                    belowBar = if (route is AppRoute.Search) {
+                    belowBar = if (route is AppRoute.Search || homeChipsShown) {
                         {
                             val density = LocalDensity.current
-                            val showSources = query.isEmpty()
-                            val showFilters = results != null && searchSource == SearchSource.YOUTUBE &&
+                            val onSearch = route is AppRoute.Search
+                            val showSources = onSearch && query.isEmpty()
+                            val showFilters = onSearch && results != null && searchSource == SearchSource.YOUTUBE &&
                                 searchSuggestions.isEmpty()
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.onSizeChanged {
                                     // The row's own 4dp padding each side comes with any chips.
-                                    searchChipsHeight = with(density) { it.height.toDp() }
+                                    barChipsHeight = with(density) { it.height.toDp() }
                                         .let { h -> if (h > 0.dp) h + 8.dp else 0.dp }
                                 },
                             ) {
@@ -4089,6 +4093,18 @@ private fun BitChordApp(
                                         options = SearchFilter.entries.map { it.label },
                                         selectedIndex = filter.ordinal,
                                         onSelect = { viewModel.onFilterChange(SearchFilter.entries[it]) },
+                                        track = track,
+                                    )
+                                }
+                                // Home's topics: the same control, in the same glass, held
+                                // up here so it stays while the feed scrolls under it.
+                                if (!onSearch) {
+                                    val ready = youtubeFeed as? MainViewModel.YouTubeFeedState.Ready
+                                    PillSegmentedControl(
+                                        options = homeChips.map { it.title },
+                                        selectedIndex = homeChips.indexOfFirst { it.title == ready?.selectedChip }
+                                            .takeIf { it >= 0 } ?: homeChips.indexOfFirst { it.selected }.coerceAtLeast(0),
+                                        onSelect = { viewModel.loadYouTubeFeed(homeChips[it]) },
                                         track = track,
                                     )
                                 }

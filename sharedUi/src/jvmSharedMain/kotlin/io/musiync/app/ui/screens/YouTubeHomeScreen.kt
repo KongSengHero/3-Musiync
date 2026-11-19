@@ -13,13 +13,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.musiync.app.data.innertube.FeedChip
 import io.musiync.app.data.innertube.FeedVideo
 import io.musiync.app.ui.components.PAGE_GUTTER
-import io.musiync.app.ui.components.PillSegmentedControl
 import io.musiync.app.ui.components.PullToRefresh
 import io.musiync.app.ui.components.VideoCard
-import io.musiync.app.ui.components.songListSkeleton
+import io.musiync.app.ui.components.videoCardSkeleton
 
 /**
  * Home as youtube.com draws it: the topic chips, then one column of video
@@ -30,8 +28,6 @@ import io.musiync.app.ui.components.songListSkeleton
 @Composable
 fun YouTubeHomeScreen(
     videos: List<FeedVideo>,
-    chips: List<FeedChip>,
-    selectedChip: String?,
     loading: Boolean,
     loadingMore: Boolean,
     listState: LazyListState,
@@ -39,7 +35,6 @@ fun YouTubeHomeScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     pullState: PullToRefreshState,
-    onChip: (FeedChip) -> Unit,
     onVideoClick: (FeedVideo) -> Unit,
     onVideoLongPress: (FeedVideo) -> Unit,
     onChannelClick: (FeedVideo) -> Unit,
@@ -55,20 +50,8 @@ fun YouTubeHomeScreen(
     }
     PullToRefresh(refreshing = refreshing, onRefresh = onRefresh, state = pullState, modifier = modifier) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-            if (chips.isNotEmpty()) {
-                item(key = "chips") {
-                    val selected = chips.indexOfFirst { it.title == selectedChip }
-                        .takeIf { it >= 0 } ?: chips.indexOfFirst { it.selected }.coerceAtLeast(0)
-                    PillSegmentedControl(
-                        options = chips.map { it.title },
-                        selectedIndex = selected,
-                        onSelect = { onChip(chips[it]) },
-                        modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 12.dp),
-                    )
-                }
-            }
             if (loading) {
-                songListSkeleton(count = 4, keyPrefix = "skeleton:yt-home")
+                videoCardSkeleton(count = 3, keyPrefix = "skeleton:yt-home")
             } else {
                 items(videos, key = { "yt:${it.videoId}" }) { video ->
                     VideoCard(
@@ -85,7 +68,7 @@ fun YouTubeHomeScreen(
                         onChannelClick = video.channelId?.let { { onChannelClick(video) } },
                     )
                 }
-                if (loadingMore) songListSkeleton(count = 2, keyPrefix = "skeleton:yt-home:more")
+                if (loadingMore) videoCardSkeleton(count = 1, keyPrefix = "skeleton:yt-home:more")
             }
         }
     }

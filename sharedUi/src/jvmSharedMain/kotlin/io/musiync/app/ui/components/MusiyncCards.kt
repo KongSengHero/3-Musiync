@@ -144,8 +144,8 @@ fun VideoCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Box(toChannel) { DimLine(channel, TextXs, 0.7f) }
-                    if (meta.isNotBlank()) DimLine(meta, TextXs, 0.7f)
+                    // One line, as YouTube writes it: channel · views · age.
+                    DimLine(listOf(channel, meta).filter { it.isNotBlank() }.joinToString(" · "), TextXs, 0.7f)
                 }
                 MoreDots(onLongPress)
             }

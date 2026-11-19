@@ -339,3 +339,22 @@ private fun CompactSongRowSkeleton(index: Int) {
         }
     }
 }
+
+/** A [VideoCard]'s shape while it loads: the 16:9 frame, the avatar, two lines. */
+@Composable
+fun VideoCardSkeleton() {
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ShimmerBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(4.dp))
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShimmerBox(Modifier.size(48.dp), shape = CircleShape)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShimmerBox(Modifier.fillMaxWidth(0.9f).height(14.dp))
+                ShimmerBox(Modifier.fillMaxWidth(0.6f).height(12.dp))
+            }
+        }
+    }
+}
+
+fun LazyListScope.videoCardSkeleton(count: Int = 3, keyPrefix: String = "skeleton:video") {
+    items(count, key = { "$keyPrefix:$it" }) { VideoCardSkeleton() }
+}

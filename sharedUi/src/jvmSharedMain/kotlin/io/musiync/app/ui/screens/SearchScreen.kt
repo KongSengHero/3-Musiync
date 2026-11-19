@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import io.musiync.app.ui.components.PillSegmentedControl
 import io.musiync.app.ui.components.PlaylistCard
+import io.musiync.app.ui.components.videoCardSkeleton
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import io.musiync.app.ui.components.CollectionTile
@@ -359,10 +360,14 @@ fun SearchScreen(
                         onSongSwipe = onSongSwipe,
                     )
                 }
-                results is UiState.Loading -> songListSkeleton(circular = filter == SearchFilter.ARTISTS)
+                results is UiState.Loading ->
+                    if (filter == SearchFilter.ALL || filter == SearchFilter.VIDEOS) videoCardSkeleton()
+                    else songListSkeleton(circular = filter == SearchFilter.ARTISTS)
                 results is UiState.Error -> item { MessageState(results.message) }
-                results is UiState.Success && youtubeResults != null && youtubeActions != null ->
+                results is UiState.Success && youtubeResults != null && youtubeActions != null -> {
                     youtubeSearchResults(youtubeResults, youtubeActions, onChannelClick)
+                    if (loadingMore) videoCardSkeleton(count = 1, keyPrefix = "skeleton:yt-search:more")
+                }
                 results is UiState.Success -> {
                     val tracks = results.data
                         .mapNotNull { row -> when (row) {
@@ -513,15 +518,10 @@ fun SearchScreen(
 private data class SearchSection(val title: String?, val rows: List<SearchResult>)
 
 /** The unfiltered page is useful only when its mixed result types are readable at a glance. */
-private fun searchSections(rows: List<SearchResult>, filter: SearchFilter): List<SearchSection> {
-    if (filter != SearchFilter.ALL) return listOf(SearchSection(null, rows))
-    return listOf(
-        SearchSection("Songs", rows.filterIsInstance<SearchResult.Track>()),
-        SearchSection("Artists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ARTIST }),
-        SearchSection("Playlists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.PLAYLIST }),
-        SearchSection("More", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.OTHER }),
-    ).filter { it.rows.isNotEmpty() }
-}
+private fun searchSections(rows: List<SearchResult>, filter: SearchFilter): List<SearchSection> =
+    // All reads like YouTube's results: one list, no headings, no albums.
+    if (filter != SearchFilter.ALL) listOf(SearchSection(null, rows))
+    else listOf(SearchSection(null, rows.filterNot { it is SearchResult.Browse && it.item.type == BrowseType.ALBUM }))
 
 /**
  * The Library source's page: the Local Music folder's tracks that match, as
@@ -1219,16 +1219,6 @@ private fun LazyListScope.youtubeSearchResults(
     page.sections.forEachIndexed { s, section ->
         val rows = section.items.filter { it is io.musiync.app.data.innertube.ChannelItem.Video }
         if (rows.isEmpty()) return@forEachIndexed
-        section.title?.let { title ->
-            item(key = "yt-section:$s") {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 8.dp, bottom = 10.dp),
-                )
-            }
-        }
         rows.forEachIndexed { index, item -> row("yt-section:$s:$index", item) }
     }
 }

@@ -1711,7 +1711,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         youtubeFeedJob?.cancel()
-        _youtubeFeed.value = YouTubeFeedState.Loading
+        // The chips stay up while their feed loads; only the videos go to placeholders.
+        _youtubeFeed.value = before?.copy(videos = emptyList(), selectedChip = chip?.title, continuation = null)
+            ?: YouTubeFeedState.Loading
         youtubeFeedJob = viewModelScope.launch(Dispatchers.IO) {
             val page = runCatching {
                 val token = chip?.token
