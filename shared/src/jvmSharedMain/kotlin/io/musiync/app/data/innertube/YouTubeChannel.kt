@@ -46,6 +46,8 @@ sealed interface ChannelItem {
         val isAlbum: Boolean,
         /** The owner's avatar, when YouTube sends one (signed in, mostly). */
         val ownerAvatarUrl: String? = null,
+        /** The first video's title, when the search card previews it. */
+        val firstVideoTitle: String? = null,
     ) : ChannelItem
     data class Channel(
         val channelId: String,
@@ -171,8 +173,10 @@ object YouTubeChannelParser {
             return ChannelHeader(
                 title = text(title) ?: return null,
                 verified = title.toString().let { "CHECK_CIRCLE" in it || "AUDIO_BADGE" in it || "OFFICIAL_ARTIST" in it },
-                avatarUrl = findAll(view.obj("image") ?: JsonObject(emptyMap()), "avatarViewModel").firstOrNull()
-                    ?.obj("image")?.let(::largestSource),
+                avatarUrl = (
+                    findAll(view.obj("image") ?: JsonObject(emptyMap()), "avatarViewModel").firstOrNull()
+                        ?: findAll(view.obj("metadata") ?: JsonObject(emptyMap()), "avatarViewModel").firstOrNull()
+                    )?.obj("image")?.let(::largestSource),
                 bannerUrl = view.obj("banner")?.obj("imageBannerViewModel")?.obj("image")?.let(::largestSource),
                 handle = handleRow?.firstOrNull { it.startsWith("@") },
                 stats = rows.filterNot { it === handleRow }.flatten() + handleRow.orEmpty().filterNot { it.startsWith("@") },
@@ -229,10 +233,12 @@ object YouTubeChannelParser {
         }
         val id = o.str("contentId") ?: return null
         val meta = o.obj("metadata")?.obj("lockupMetadataViewModel") ?: return null
-        val subtitle = findAll(meta.obj("metadata") ?: JsonObject(emptyMap()), "contentMetadataViewModel")
+        // Row one is "Owner · Playlist"; later rows preview the first video,
+        // which the card shows in its box instead.
+        val rows = findAll(meta.obj("metadata") ?: JsonObject(emptyMap()), "contentMetadataViewModel")
             .firstOrNull()?.arr("metadataRows").orEmpty()
-            .flatMap { row -> row.obj()?.arr("metadataParts").orEmpty().mapNotNull { text(it.obj()?.get("text")) } }
-            .joinToString(" · ")
+            .map { row -> row.obj()?.arr("metadataParts").orEmpty().mapNotNull { text(it.obj()?.get("text")) } }
+        val subtitle = rows.firstOrNull().orEmpty().joinToString(" · ")
         val image = o.obj("contentImage")
         return ChannelItem.Playlist(
             playlistId = id,
@@ -243,7 +249,8 @@ object YouTubeChannelParser {
             countText = findAll(image ?: JsonObject(emptyMap()), "thumbnailBadgeViewModel")
                 .firstNotNullOfOrNull { text(it["text"]) },
             isAlbum = type.contains("ALBUM"),
-            ownerAvatarUrl = findAll(meta, "avatarViewModel").firstOrNull()?.obj("image")?.let(::largestSource),
+            ownerAvatarUrl = findAll(o, "avatarViewModel").firstOrNull()?.obj("image")?.let(::largestSource),
+            firstVideoTitle = rows.drop(1).flatten().firstOrNull(),
         )
     }
 

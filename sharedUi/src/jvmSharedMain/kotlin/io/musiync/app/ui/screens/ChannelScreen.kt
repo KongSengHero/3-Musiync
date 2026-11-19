@@ -85,6 +85,8 @@ class ChannelActions(
     val onChannel: (channelId: String, title: String) -> Unit,
     /** A video picked from inside a YouTube playlist, so its watch page can show the playlist. */
     val onPlaylistVideo: (FeedVideo, playlistId: String) -> Unit = { video, _ -> onVideo(video) },
+    /** The playlist card's ⋮: the app's playlist menu. */
+    val onPlaylistMore: (ChannelItem.Playlist) -> Unit = {},
 )
 
 private class TabState(

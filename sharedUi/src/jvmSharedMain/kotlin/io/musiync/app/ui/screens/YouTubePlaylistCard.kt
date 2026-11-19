@@ -31,7 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +44,10 @@ import coil3.compose.AsyncImage
 import io.musiync.app.data.innertube.ChannelItem
 import io.musiync.app.data.innertube.FeedVideo
 import io.musiync.app.ui.components.PAGE_GUTTER
-import kotlinx.coroutines.launch
+import io.musiync.app.data.innertube.ChannelPage
+import io.musiync.app.ui.theme.rememberArtworkPalette
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /**
  * A playlist as YouTube's search lists it: the cover with its stacked edges
@@ -53,9 +56,18 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
     var open by remember(list.playlistId) { mutableStateOf(false) }
-    var videos by remember(list.playlistId) { mutableStateOf<List<FeedVideo>?>(null) }
+    var page by remember(list.playlistId) { mutableStateOf<ChannelPage?>(null) }
+    // Read once the card is on screen: the playlist's own page has the owner's
+    // avatar search leaves out, and the videos the box opens onto.
+    LaunchedEffect(list.playlistId) { page = actions.load("VL" + list.playlistId, null) }
+    val videos = page?.let { p ->
+        (p.items + p.sections.flatMap { it.items }).filterIsInstance<ChannelItem.Video>().map { it.video }
+    }
+    val avatar = list.ownerAvatarUrl ?: page?.header?.avatarUrl
+    val first = videos?.firstOrNull()
+    // The box takes its colour from the cover, as YouTube's does.
+    val tint = rememberArtworkPalette(list.thumbnailUrl).wash
     val edge = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     val count = list.countText?.substringBefore(' ')
@@ -66,11 +78,11 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
         ) {
             Box(
                 Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(edge.copy(alpha = 0.15f)),
+                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(tint.copy(alpha = 0.6f)),
             )
             Box(
                 Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(edge.copy(alpha = 0.3f)),
+                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(tint),
             )
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
@@ -93,61 +105,70 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().clickable { actions.onPlaylist(list) }.padding(start = PAGE_GUTTER, end = 4.dp),
         ) {
-            list.ownerAvatarUrl?.let { avatar ->
-                AsyncImage(
-                    avatar, null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-                )
-            }
+            AsyncImage(
+                avatar, null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            )
             Column(Modifier.weight(1f)) {
-                Text(list.title, style = MaterialTheme.typography.bodyLarge, color = edge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(list.title, fontSize = 16.sp, lineHeight = 21.sp, color = edge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     list.subtitle.ifBlank { "Playlist" },
-                    style = MaterialTheme.typography.bodyMedium, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp, lineHeight = 17.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(Icons.Rounded.MoreVert, null, tint = edge, modifier = Modifier.size(24.dp))
+            Icon(
+                Icons.Rounded.MoreVert, "More", tint = edge,
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable { actions.onPlaylistMore(list) }.padding(8.dp),
+            )
         }
-        // The box that opens onto the videos; closed, it is just its heading.
+        // The box that opens onto the videos; closed, it previews the first one.
         Column(
             Modifier
                 .padding(horizontal = PAGE_GUTTER)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                .background(tint)
                 .animateContentSize(),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable {
-                    open = !open
-                    if (open && videos == null) scope.launch {
-                        val page = actions.load("VL" + list.playlistId, null)
-                        videos = (page?.items.orEmpty() + page?.sections.orEmpty().flatMap { it.items })
-                            .filterIsInstance<ChannelItem.Video>().map { it.video }
-                    }
-                }.padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().clickable { open = !open }
+                    .padding(horizontal = 14.dp, vertical = if (open) 14.dp else 10.dp),
             ) {
-                Text(
-                    if (count != null) "$count videos in playlist" else "Videos in playlist",
-                    style = MaterialTheme.typography.titleMedium, color = edge, modifier = Modifier.weight(1f),
-                )
+                if (open) {
+                    Text(
+                        if (count != null) "$count videos in playlist" else "Videos in playlist",
+                        fontSize = 15.sp, fontWeight = FontWeight.Medium, color = edge, modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Text(if (count != null) "$count videos" else "Videos", fontSize = 13.sp, color = edge)
+                    AsyncImage(
+                        first?.thumbnailUrl ?: list.thumbnailUrl, null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(54.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)),
+                    )
+                    Text(
+                        first?.title ?: list.firstVideoTitle.orEmpty(),
+                        fontSize = 13.sp, color = edge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = edge)
             }
             if (open) {
-                val shown = videos
-                if (shown == null) {
+                if (videos == null) {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
                     }
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(shown, key = { it.videoId }) { video -> MiniVideo(video) { actions.onPlaylistVideo(video, list.playlistId) } }
+                        items(videos, key = { it.videoId }) { video -> MiniVideo(video) { actions.onPlaylistVideo(video, list.playlistId) } }
                     }
                 }
             }
@@ -170,7 +191,7 @@ private fun MiniVideo(video: FeedVideo, onClick: () -> Unit) {
                 )
             }
         }
-        Text(video.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(video.title, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (video.channel.isNotBlank()) Text(video.channel, style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1)
         listOfNotNull(video.viewsText, video.publishedText).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1)

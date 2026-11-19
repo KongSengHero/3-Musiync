@@ -2541,6 +2541,7 @@ private fun BitChordApp(
     val channelActions = youtubeChannelActions(
         playVideo = playYouTubeVideo,
         openSongMenu = openSongMenu,
+        openBrowseMenu = openBrowseMenu,
         openPlaylist = { list ->
             viewModel.openDetail(
                 browseId = "VL" + list.playlistId,
@@ -6556,6 +6557,7 @@ private fun youtubeLibraryLinks(): List<LibraryLink> = listOf(
 private fun youtubeChannelActions(
     playVideo: (FeedVideo) -> Unit,
     openSongMenu: (Song) -> Unit,
+    openBrowseMenu: (BrowseTarget) -> Unit,
     openPlaylist: (ChannelItem.Playlist) -> Unit,
     openChannel: (String, String) -> Unit,
     playPlaylistVideo: (FeedVideo, String) -> Unit,
@@ -6586,6 +6588,18 @@ private fun youtubeChannelActions(
     onPlaylist = openPlaylist,
     onChannel = openChannel,
     onPlaylistVideo = playPlaylistVideo,
+    onPlaylistMore = { list ->
+        openBrowseMenu(
+            BrowseTarget(
+                browseId = "VL" + list.playlistId,
+                title = list.title,
+                subtitle = list.subtitle,
+                thumbnailUrl = list.thumbnailUrl,
+                type = if (list.isAlbum) BrowseType.ALBUM else BrowseType.PLAYLIST,
+                fromCard = true,
+            ),
+        )
+    },
 )
 
 /** The watch page's requests and taps; see [youtubeChannelActions] for why it is out here. */
