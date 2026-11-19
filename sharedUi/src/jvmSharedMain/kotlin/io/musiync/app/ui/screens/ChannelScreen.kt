@@ -471,7 +471,7 @@ private fun SectionTitle(title: String, subtitle: String?) {
 
 /** The compact row YouTube uses on a channel: the thumbnail on the left, words on the right, ⋯. */
 @Composable
-private fun CompactVideoRow(video: FeedVideo, actions: ChannelActions) {
+internal fun CompactVideoRow(video: FeedVideo, actions: ChannelActions) {
     CompactRow(
         thumbnailUrl = video.thumbnailUrl,
         badge = video.durationText ?: if (video.isLive) "LIVE" else null,
@@ -675,5 +675,76 @@ private fun Retry(onRetry: () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clip(CircleShape).clickable(onClick = onRetry).padding(12.dp),
         )
+    }
+}
+
+/**
+ * A plain youtube.com list — Watch later, watch history: the compact video
+ * rows of a channel page, more loaded near the end. [browseId] is the page.
+ */
+@Composable
+fun YouTubeListScreen(
+    browseId: String,
+    actions: ChannelActions,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    var videos by remember(browseId) { mutableStateOf<List<FeedVideo>?>(null) }
+    var failed by remember(browseId) { mutableStateOf(false) }
+    var token by remember(browseId) { mutableStateOf<String?>(null) }
+    var loadingMore by remember(browseId) { mutableStateOf(false) }
+
+    fun ChannelPage.videos() = (items + sections.flatMap { it.items })
+        .filterIsInstance<ChannelItem.Video>().map { it.video }
+
+    fun load() {
+        failed = false
+        scope.launch {
+            val page = actions.load(browseId, null)
+            if (page == null) failed = true else {
+                videos = page.videos()
+                token = page.continuation
+            }
+        }
+    }
+    LaunchedEffect(browseId) { if (videos == null) load() }
+    LaunchedEffect(listState, token) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 4
+        }.collect { nearEnd ->
+            val next = token ?: return@collect
+            if (!nearEnd || loadingMore) return@collect
+            loadingMore = true
+            val more = actions.loadMore(next)
+            val seen = videos.orEmpty().mapTo(HashSet()) { it.videoId }
+            videos = videos.orEmpty() + more?.videos().orEmpty().filter { it.videoId !in seen }
+            token = more?.continuation
+            loadingMore = false
+        }
+    }
+
+    LazyColumn(state = listState, modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+        val shown = videos
+        when {
+            failed -> item(key = "retry") { Retry { load() } }
+            shown == null -> item(key = "loading") { Loading() }
+            shown.isEmpty() -> item(key = "empty") {
+                Text(
+                    "Nothing here yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                )
+            }
+            else -> {
+                shown.forEachIndexed { index, video ->
+                    item(key = "v:$index:${video.videoId}") { CompactVideoRow(video, actions) }
+                }
+                if (loadingMore) item(key = "more") { Loading() }
+            }
+        }
     }
 }

@@ -356,6 +356,9 @@ import io.musiync.app.ui.screens.HomeScreen
 import io.musiync.app.ui.screens.LibraryGridPage
 import io.musiync.app.ui.screens.LibraryScreen
 import io.musiync.app.ui.screens.SearchScreen
+import androidx.compose.material.icons.rounded.WatchLater
+import io.musiync.app.ui.screens.LibraryLink
+import io.musiync.app.ui.screens.YouTubeListScreen
 import io.musiync.app.ui.screens.ChannelActions
 import io.musiync.app.ui.screens.ChannelScreen
 import io.musiync.app.data.innertube.Innertube
@@ -2296,6 +2299,10 @@ private fun BitChordApp(
     // card opens the same way from either.
     val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
         item.browseId?.let { id ->
+            if (id.startsWith(YOUTUBE_LINK)) {
+                navigator.push(AppRoute.YouTubeList(id.removePrefix(YOUTUBE_LINK), item.title))
+                return@let
+            }
             if (id == SPOTIFY_BROWSE_ID) {
                 navigator.push(AppRoute.Spotify)
                 return@let
@@ -3652,6 +3659,12 @@ private fun BitChordApp(
                                 actions = channelActions,
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute is AppRoute.YouTubeList) {
+                            YouTubeListScreen(
+                                browseId = pageRoute.browseId,
+                                actions = channelActions,
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute is AppRoute.Search) {
                             // A fresh page starts clean; a results page runs its
                             // query again if the view model has moved on (Back
@@ -3849,7 +3862,8 @@ private fun BitChordApp(
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
-                                links = libraryLinks(),
+                                // youtube.com's own lists, for a signed-in account, ahead of the folders.
+                                links = (if (signedIn) youtubeLibraryLinks() else emptyList()) + libraryLinks(),
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
                             )
                         }
@@ -3951,6 +3965,7 @@ private fun BitChordApp(
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
                         is AppRoute.Search -> searchLabel
                         is AppRoute.Channel -> route.title
+                        is AppRoute.YouTubeList -> route.title
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
@@ -6483,4 +6498,19 @@ private fun FeedVideo.asSong() = Song(
     thumbnailUrl = thumbnailUrl,
     durationText = durationText,
     isVideo = true,
+)
+
+/** Marks a Library link as a youtube.com list; the rest of the id is its browse id. */
+private const val YOUTUBE_LINK = "yt:"
+
+/** Watch later and watch history from youtube.com, as Library rows. */
+private fun youtubeLibraryLinks(): List<LibraryLink> = listOf(
+    LibraryLink(
+        item = ShelfItem(title = "Watch later", subtitle = "From YouTube", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "VLWL"),
+        icon = Icons.Rounded.WatchLater,
+    ),
+    LibraryLink(
+        item = ShelfItem(title = "YouTube history", subtitle = "What you watched on YouTube", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "FEhistory"),
+        icon = Icons.Rounded.History,
+    ),
 )

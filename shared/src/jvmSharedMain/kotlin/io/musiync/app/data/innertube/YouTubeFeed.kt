@@ -101,7 +101,8 @@ object YouTubeFeedParser {
                 ?.obj("channelThumbnailWithLinkRenderer")?.let { largestThumb(it["thumbnail"]) },
             thumbnailUrl = largestThumb(o["thumbnail"]),
             durationText = text(o["lengthText"]),
-            viewsText = text(o["shortViewCountText"]) ?: text(o["viewCountText"]),
+            // A playlist's rows (Watch later) carry both in one `videoInfo` line.
+            viewsText = text(o["shortViewCountText"]) ?: text(o["viewCountText"]) ?: text(o["videoInfo"]),
             publishedText = text(o["publishedTimeText"]),
             isLive = live,
             channelId = (o["ownerText"] ?: o["longBylineText"] ?: o["shortBylineText"])?.let(::channelIdIn),
