@@ -56,7 +56,16 @@ sealed interface ChannelItem {
         val subscribersText: String?,
         val avatarUrl: String?,
     ) : ChannelItem
-    data class Post(val text: String, val publishedText: String?, val likesText: String?, val imageUrl: String?) : ChannelItem
+    data class Post(
+        val text: String,
+        val publishedText: String?,
+        val likesText: String?,
+        val imageUrl: String?,
+        val authorName: String? = null,
+        val authorAvatarUrl: String? = null,
+        /** "183": the count on the comment button. */
+        val commentsText: String? = null,
+    ) : ChannelItem
 }
 
 /** A shelf on the Home tab, with its heading; a null title for the featured video. */
@@ -310,6 +319,10 @@ object YouTubeChannelParser {
         likesText = text(o["voteCount"]),
         imageUrl = findAll(o["backstageAttachment"] ?: JsonObject(emptyMap()), "backstageImageRenderer")
             .firstOrNull()?.let { largestThumb(it["image"]) },
+        authorName = text(o["authorText"]),
+        authorAvatarUrl = largestThumb(o["authorThumbnail"]),
+        commentsText = findAll(o["actionButtons"] ?: JsonObject(emptyMap()), "replyButton").firstOrNull()
+            ?.let { findAll(it, "buttonRenderer").firstOrNull() ?: it }?.let { text(it["text"]) },
     )
 
     private fun chip(o: JsonObject): FeedChip? {

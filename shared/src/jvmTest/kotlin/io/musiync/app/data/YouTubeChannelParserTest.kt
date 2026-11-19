@@ -92,6 +92,9 @@ class YouTubeChannelParserTest {
         assertTrue(posts.size >= 5)
         assertTrue(posts.first().text.isNotBlank())
         assertNotNull(posts.first().likesText)
+        assertNotNull(posts.first().authorName)
+        assertNotNull(posts.first().authorAvatarUrl)
+        assertNotNull(posts.first().commentsText)
     }
 
     @Test fun searchLeadsWithTheChannelAndVideosHaveAvatars() {

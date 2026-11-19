@@ -17,6 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.Comment
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -178,7 +186,20 @@ fun ChannelScreen(
         }
     }
 
-    LazyColumn(state = listState, modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    // YouTube keeps the tab bar pinned under the top bar once it scrolls up to it.
+    val tabsPinned by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tabs" }
+            if (info != null) info.offset <= 0 else listState.firstVisibleItemIndex > 1
+        }
+    }
+    val selectTab: (Int) -> Unit = { index ->
+        selected = index
+        if (tabStates[index]?.failed != false) loadTab(index)
+        if (tabsPinned) scope.launch { listState.scrollToItem(1) }
+    }
+    Box(modifier.fillMaxSize()) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
         val head = header
         when {
             head != null -> item(key = "header") {
@@ -192,12 +213,7 @@ fun ChannelScreen(
             else -> item(key = "loading") { Loading() }
         }
         if (tabs.isNotEmpty()) {
-            item(key = "tabs") {
-                TabsRow(tabs, selected) { index ->
-                    selected = index
-                    if (tabStates[index]?.failed != false) loadTab(index)
-                }
-            }
+            item(key = "tabs") { TabsRow(tabs, selected, selectTab) }
         }
         val state = current ?: return@LazyColumn
         when {
@@ -222,6 +238,12 @@ fun ChannelScreen(
             )
         }
     }
+    if (tabsPinned && tabs.isNotEmpty()) {
+        Box(Modifier.padding(top = contentPadding.calculateTopPadding())) {
+            TabsRow(tabs, selected, selectTab)
+        }
+    }
+    }
 }
 
 private fun LazyListScope.tabContent(
@@ -234,8 +256,10 @@ private fun LazyListScope.tabContent(
     if (state.chips.isNotEmpty()) {
         item(key = "chips") { SortChips(state.chips, state.selectedChip, onChip) }
     }
+    // The first named shelf is YouTube's "For You": big cards side by side.
+    val carousel = state.sections.indexOfFirst { it.title != null }
     state.sections.forEachIndexed { index, section ->
-        section(index, section, actions, onSubscribe)
+        section(index, section, actions, onSubscribe, big = index == carousel)
     }
     val shorts = state.items.filterIsInstance<ChannelItem.Short>()
     if (shorts.isNotEmpty() && shorts.size == state.items.size) {
@@ -261,7 +285,13 @@ private fun LazyListScope.tabContent(
 }
 
 /** A Home shelf: its heading, then four rows and a chevron for the rest — or a row of Shorts, or channels. */
-private fun LazyListScope.section(index: Int, section: ChannelSection, actions: ChannelActions, onSubscribe: (String, Boolean) -> Unit) {
+private fun LazyListScope.section(
+    index: Int,
+    section: ChannelSection,
+    actions: ChannelActions,
+    onSubscribe: (String, Boolean) -> Unit,
+    big: Boolean = false,
+) {
     val featured = section.title == null
     if (featured) {
         val video = (section.items.firstOrNull() as? ChannelItem.Video)?.video ?: return
@@ -283,6 +313,18 @@ private fun LazyListScope.section(index: Int, section: ChannelSection, actions: 
     val shorts = section.items.filterIsInstance<ChannelItem.Short>()
     if (shorts.size == section.items.size) {
         item(key = "section-shorts:$index") { ShortsRow(shorts.take(3), actions) }
+        return
+    }
+    val videos = section.items.filterIsInstance<ChannelItem.Video>().map { it.video }
+    if (big && videos.isNotEmpty()) {
+        item(key = "section-carousel:$index") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(videos, key = { it.videoId }) { video -> BigVideoTile(video, actions) }
+            }
+        }
         return
     }
     item(key = "section-body:$index") {
@@ -343,7 +385,8 @@ private fun HeaderView(header: ChannelHeader, subscribed: Boolean?, onSubscribe:
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         header.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.W700),
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.W700,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -387,7 +430,7 @@ private fun SubscribePill(subscribed: Boolean, wide: Boolean, onClick: () -> Uni
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .then(if (wide) Modifier.fillMaxWidth().height(44.dp) else Modifier.height(36.dp))
+            .then(if (wide) Modifier.fillMaxWidth().height(36.dp) else Modifier.height(32.dp))
             .clip(CircleShape)
             .background(bg)
             .clickable(onClick = onClick)
@@ -397,7 +440,7 @@ private fun SubscribePill(subscribed: Boolean, wide: Boolean, onClick: () -> Uni
             Icon(Icons.Rounded.NotificationsOff, null, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(if (subscribed) "Subscribed" else "Subscribe", style = MaterialTheme.typography.titleMedium, color = fg)
+        Text(if (subscribed) "Subscribed" else "Subscribe", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg)
         if (subscribed && wide) {
             Spacer(Modifier.width(8.dp))
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = fg, modifier = Modifier.size(20.dp))
@@ -424,7 +467,8 @@ private fun TabsRow(tabs: List<ChannelTab>, selected: Int, onSelect: (Int) -> Un
             ) {
                 Text(
                     tab.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
                     color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(vertical = 10.dp),
                 )
@@ -641,25 +685,89 @@ internal fun ChannelRow(channel: ChannelItem.Channel, onOpen: () -> Unit, onSubs
     }
 }
 
+/** A "For You" card: a large frame, the title beside its ⋮, then views and age. */
 @Composable
-private fun PostCard(post: ChannelItem.Post) {
+private fun BigVideoTile(video: FeedVideo, actions: ChannelActions) {
+    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.width(300.dp).longPressMenuClickable(onClick = { actions.onVideo(video) }, onLongClick = { actions.onVideoMore(video) }),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        post.publishedText?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        }
-        Text(post.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 8, overflow = TextOverflow.Ellipsis)
-        post.imageUrl?.let {
-            AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
-        }
-        post.likesText?.let {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.ThumbUp, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            AsyncImage(video.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            video.durationText?.let {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    if (video.isMusic) Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text(it, fontSize = 12.sp, color = Color.White)
+                }
             }
         }
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text(video.title, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                listOfNotNull(video.viewsText, video.publishedText).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
+                    Text(it, fontSize = 13.sp, color = dim, maxLines = 1)
+                }
+            }
+            Icon(
+                Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(32.dp).clip(CircleShape).clickable { actions.onVideoMore(video) }.padding(6.dp),
+            )
+        }
+    }
+}
+
+/** A post as YouTube draws it: the author, the words and picture, then the votes, share and comment count. */
+@Composable
+private fun PostCard(post: ChannelItem.Post) {
+    val on = MaterialTheme.colorScheme.onSurface
+    val dim = on.copy(alpha = 0.6f)
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AsyncImage(
+                    post.authorAvatarUrl, null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Column(Modifier.weight(1f)) {
+                    post.authorName?.let { Text(it, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on, maxLines = 1) }
+                    post.publishedText?.let { Text(it, fontSize = 13.sp, color = dim, maxLines = 1) }
+                }
+            }
+            var expanded by remember { mutableStateOf(false) }
+            Text(
+                post.text, fontSize = 16.sp, lineHeight = 22.sp, color = on,
+                maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { expanded = !expanded },
+            )
+            post.imageUrl?.let {
+                AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.ThumbUp, null, tint = on, modifier = Modifier.size(20.dp))
+                post.likesText?.let { Text(it, fontSize = 13.sp, color = on, modifier = Modifier.padding(start = 8.dp)) }
+                Spacer(Modifier.width(24.dp))
+                Icon(Icons.Outlined.ThumbDown, null, tint = on, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Rounded.Share, null, tint = on, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(24.dp))
+                Icon(Icons.Outlined.Comment, null, tint = on, modifier = Modifier.size(20.dp))
+                post.commentsText?.let { Text(it, fontSize = 13.sp, color = on, modifier = Modifier.padding(start = 8.dp)) }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(on.copy(alpha = 0.12f)))
     }
 }
 
