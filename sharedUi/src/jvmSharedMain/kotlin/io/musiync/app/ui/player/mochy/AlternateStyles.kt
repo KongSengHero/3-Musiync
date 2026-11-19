@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
@@ -98,7 +97,6 @@ class StyleState(
     val onOpenLyrics: () -> Unit,
     val onOpenQueue: () -> Unit,
     val onOpenMenu: () -> Unit,
-    val onCollapse: () -> Unit,
 )
 
 /** Mochy's alternate player designs, full screen. */
@@ -150,7 +148,7 @@ private fun BoxScope.TopBar(state: StyleState) {
             .fillMaxWidth()
             .padding(top = top + 8.dp, start = 12.dp, end = 12.dp),
     ) {
-        RoundButton(Icons.Rounded.KeyboardArrowDown, null, state.onCollapse)
+        // closed by pulling the sheet down, as the regular player is
         Spacer(Modifier.weight(1f))
         RoundButton(Icons.Rounded.Lyrics, null, state.onOpenLyrics)
         Spacer(Modifier.width(8.dp))

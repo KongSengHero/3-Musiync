@@ -168,6 +168,9 @@ import io.musiync.app.data.settings.LastPlayerScreen
 import io.musiync.app.data.settings.PlayerTheme
 import io.musiync.app.data.settings.PlayerStyle
 import io.musiync.app.ui.player.mochy.MochyBackdrop
+import io.musiync.app.ui.player.mochy.discCover
+import io.musiync.app.ui.player.mochy.rememberDiscAngle
+import io.musiync.app.data.settings.PlayerCoverStyle
 import io.musiync.app.ui.player.mochy.rememberAmbientColors
 import io.musiync.app.data.model.LikeStatus
 import io.musiync.app.data.model.PlaybackSourceType
@@ -1000,6 +1003,8 @@ fun NowPlayingScreen(
     // What the main player stands on — see [PlayerTheme].
     val playerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
     val playerStyle by PlayerSettings.playerStyle.collectAsStateWithLifecycle()
+    // Mochy's cover styles, on its flagship: edge to edge, squared, or a disc.
+    val coverStyle by PlayerSettings.playerCoverStyle.collectAsStateWithLifecycle()
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
     val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && !playerTheme.mochy
@@ -1405,8 +1410,13 @@ fun NowPlayingScreen(
     // A music video sits in the card's place at its own 16:9, never full bleed.
     val heroMode = !videoMode && (
         spotifyCanvasOnPhone ||
-            (fullBleedArt && playerFillsWindow(windowWidth))
+            (
+                (if (playerStyle == PlayerStyle.CLASSIC) fullBleedArt else coverStyle == PlayerCoverStyle.EDGE_TO_EDGE) &&
+                    playerFillsWindow(windowWidth)
+                )
         )
+    val discCover = playerStyle != PlayerStyle.CLASSIC && coverStyle.isDisc && !heroMode
+    val discAngle = rememberDiscAngle(spinning = discCover && isPlaying)
 
     // Whether there's a still image to blow out — a placeholder tile is a card
     // or it is nothing, and going full-bleed with one would just tint the top
@@ -3195,7 +3205,8 @@ fun NowPlayingScreen(
                         // it docks.
                         fun sleeveShown(): Float = bannerShown() * dockT()
                         fun sleeveCorner(): Dp {
-                            val corner = 8.dp * (1f - sleeveShown())
+                            // a disc is round: a corner past half the side clamps to a circle
+                            val corner = if (discCover) 2000.dp else 8.dp * (1f - sleeveShown())
                             val t = dockT()
                             return if (dock == null || t >= 1f) corner else lerp(dock.miniArtCorner(), corner, t)
                         }
@@ -3443,6 +3454,7 @@ fun NowPlayingScreen(
                                 // [PlayerArtwork.loaded] still flips the moment it does.
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .then(if (discCover) Modifier.discCover(coverStyle, discAngle, settle = { dockT() * (1f - p()) }) else Modifier)
                                     .drawWithContent {
                                         val frame = still()
                                         if (frame == null) {
@@ -4204,6 +4216,18 @@ fun NowPlayingScreen(
                     }
                     }
                     }
+                }
+                if (!playerStyle.flagshipFamily && !lyricsOpen && !queueOpen && !videoMode) {
+                    MochyStyleOverlay(
+                        style = playerStyle, song = song, artwork = remoteArt, isPlaying = isPlaying,
+                        position = position, durationMs = durationMs, lyrics = lyrics,
+                        previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                        nextEnabled = !controlsLocked && hasNext,
+                        onPlayPause = onPlayPause, onPrevious = onPrevious, onNext = onNext,
+                        onSeekFraction = { if (controlsLocked) onBlockedControl() else onSeekFraction(it) }, onOpenLyrics = toggleLyrics,
+                        onOpenQueue = toggleQueue, onOpenMenu = onOpenMenu,
+                        alpha = { if (docking()) dockFade() else 1f },
+                    )
                 }
             }
         }
