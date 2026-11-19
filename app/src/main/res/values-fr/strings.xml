@@ -1472,4 +1472,13 @@
     <string name="explore_most_played">Most played</string>
     <string name="explore_forgotten_favorites">Don\'t forget these songs</string>
     <string name="explore_hero_listen">Listen</string>
+    <string name="profile_total_listens">Total listens</string>
+    <string name="profile_listening_to">Listening to</string>
+    <string name="profile_nothing_played">Nothing played yet</string>
+    <string name="profile_total_listening_time">Total listening time</string>
+    <string name="profile_view_stats">View stats</string>
+    <string name="profile_joined">Joined %1$s</string>
+    <string name="profile_unit_songs">Songs</string>
+    <string name="profile_unit_hours">Hours</string>
+    <string name="profile_unit_minutes">Mins</string>
 </resources>

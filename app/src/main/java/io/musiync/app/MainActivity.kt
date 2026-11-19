@@ -182,7 +182,10 @@ import io.musiync.app.ui.screens.DiscordDialogHost
 import io.musiync.app.ui.screens.DiscordScreen
 import io.musiync.app.ui.screens.EqualizerScreen
 import io.musiync.app.ui.screens.HistoryScreen
-import io.musiync.app.ui.screens.LibraryReplayEntry
+import io.musiync.app.ui.profile.LibraryProfileHeader
+import io.musiync.app.ui.profile.LibraryProfileOverlay
+import io.musiync.app.ui.profile.libraryProfilePage
+import io.musiync.app.ui.profile.rememberLibraryProfile
 import io.musiync.app.ui.screens.libraryDeviceItems
 import io.musiync.app.ui.screens.SPOTIFY_BROWSE_ID
 import io.musiync.app.ui.screens.libraryLinks
@@ -380,7 +383,6 @@ import io.musiync.app.ui.onboarding.OnboardingScreen
 import io.musiync.app.ui.festive.DiwaliGate
 import io.musiync.app.ui.festive.DiwaliGreetingScreen
 import io.musiync.app.ui.replay.ReplayScreen
-import io.musiync.app.ui.replay.cards
 import io.musiync.app.ui.replay.ReplayShareSheet
 import io.musiync.app.ui.replay.ReplayStories
 import io.musiync.app.ui.replay.ReplayStoryPage
@@ -2584,16 +2586,13 @@ private fun BitChordApp(
         keyColors = detailApple?.keyColors(),
     )
 
-    // One set of numbers for the cards, the page, the stories and the shared
-    // picture, so they cannot disagree. Read while any of them is on screen —
-    // which includes the Library tab, since the cards live at the top of it.
-    // See [rememberReplayState].
-    val replayOpen = route == AppRoute.Replay || replayStory != null || showReplayShare ||
-        (selectedTab == TAB_LIBRARY && detail == null && route == null)
+    // One set of numbers for the page, the stories and the shared picture, so
+    // they cannot disagree. Read while any of them is on screen. See
+    // [rememberReplayState]. Library's head is the profile card now, which
+    // reads its own numbers (see LibraryProfile).
+    val replayOpen = route == AppRoute.Replay || replayStory != null || showReplayShare
     val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
-    val replayCards = remember(replay.summary) {
-        replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()
-    }
+    val libraryProfile = rememberLibraryProfile()
 
     // ---- The track in the player ----
     // Whatever started this track knew its title and its artwork, but rarely
@@ -3849,6 +3848,7 @@ private fun BitChordApp(
                             )
                             TAB_STAR -> StarPlaceholder(contentPadding = listPadding)
                             else -> LibraryScreen(
+                                modifier = Modifier.libraryProfilePage(libraryProfile),
                                 signedIn = signedIn,
                                 state = libraryState,
                                 listState = libraryListState,
@@ -3862,16 +3862,10 @@ private fun BitChordApp(
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                 replay = {
-                                    LibraryReplayEntry(
-                                        cards = replayCards,
-                                        loading = replay.loading,
-                                        holder = account?.name.orEmpty(),
-                                        memberSince = replay.memberSince,
-                                        onOpenReplay = { page ->
-                                            replayLandingPage = page
-                                            navigator.push(AppRoute.Replay)
-                                        },
-                                    )
+                                    LibraryProfileHeader(libraryProfile, account) {
+                                        replayLandingPage = ReplayStoryPage.INTRO
+                                        navigator.push(AppRoute.Replay)
+                                    }
                                 },
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onRetry = viewModel::loadLibrary,
@@ -5056,6 +5050,19 @@ private fun BitChordApp(
                 }
             }
         }
+
+        // ---- Profile page, opening out of Library's ID card ----
+        LibraryProfileOverlay(
+            profile = libraryProfile,
+            viewModel = viewModel,
+            onPlaySong = { song -> playRadio(song, QueueSource(replayLabel, PlaybackSourceType.HISTORY)) },
+            onOpenArtist = { id, name -> openByName(id, name, null, BrowseType.ARTIST) },
+            onOpenItem = onLibraryItemClick,
+            onViewStats = {
+                replayLandingPage = ReplayStoryPage.INTRO
+                navigator.push(AppRoute.Replay)
+            },
+        )
 
         // ---- Replay stories ----
         // Mounted out here rather than inside the pane above, because a story
@@ -6542,12 +6549,12 @@ private const val YOUTUBE_LINK = "yt:"
 /** Watch later and watch history from youtube.com, as Library rows. */
 private fun youtubeLibraryLinks(): List<LibraryLink> = listOf(
     LibraryLink(
-        item = ShelfItem(title = "Watch later", subtitle = "From YouTube", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "VLWL"),
-        icon = Icons.Rounded.WatchLater,
-    ),
-    LibraryLink(
         item = ShelfItem(title = "YouTube history", subtitle = "What you watched on YouTube", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "FEhistory"),
         icon = Icons.Rounded.History,
+    ),
+    LibraryLink(
+        item = ShelfItem(title = "Watch later", subtitle = "From YouTube", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "VLWL"),
+        icon = Icons.Rounded.WatchLater,
     ),
 )
 
