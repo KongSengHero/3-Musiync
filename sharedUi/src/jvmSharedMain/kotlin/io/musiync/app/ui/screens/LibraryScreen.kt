@@ -116,6 +116,8 @@ fun LibraryScreen(
     deviceItems: List<ShelfItem>,
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
+    /** The device's music folders (Music, TheFatRat, Nightcore…), shown under Playlists. */
+    localFolders: List<ShelfItem> = emptyList(),
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
@@ -200,7 +202,8 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    shelves.forEach { shelf ->
+                    // Artists, subscriptions and podcasts are left out of this Library.
+                    shelves.filterNot { it.title.lowercase() in HIDDEN_SHELVES }.forEach { shelf ->
                         item(key = "shelf:${shelf.title}") {
                             if (shelf.title == PLAYLISTS) {
                                 val pinnedFirst = shelf.pinnedFirst(pinnedPlaylists)
@@ -213,6 +216,15 @@ fun LibraryScreen(
                                     onShowAll = { onShowAll(pinnedFirst) },
                                     pinnedPlaylists = pinnedPlaylists,
                                 )
+                                if (localFolders.isNotEmpty()) {
+                                    val folders = HomeShelf(title = LOCAL_FOLDERS, items = localFolders)
+                                    LibraryGridShelf(
+                                        shelf = folders,
+                                        onItemClick = onShelfItemClick,
+                                        onItemLongPress = onShelfItemLongPress,
+                                        onShowAll = { onShowAll(folders) },
+                                    )
+                                }
                             } else {
                                 LibraryGridShelf(
                                     shelf = shelf,
@@ -476,3 +488,40 @@ private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sor
 
 /** The library feed whose cards are the account's own — see [PlaylistShelf]. */
 private const val PLAYLISTS = YtMusicRepository.PLAYLISTS_SHELF
+private const val LOCAL_FOLDERS = "Local folders"
+private val HIDDEN_SHELVES = setOf("artists", "subscriptions", "podcasts")
+
+/**
+ * A Library shelf's Show all, as a list of playlist cards rather than a grid
+ * of squares; the Playlists shelf keeps its New playlist at the top.
+ */
+@Composable
+fun LibraryCardsPage(
+    shelf: HomeShelf,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: (ShelfItem) -> Unit,
+    onNewPlaylist: (() -> Unit)?,
+    contentPadding: PaddingValues,
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        if (onNewPlaylist != null) {
+            item(key = "new") {
+                Text(
+                    "+  New playlist",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onNewPlaylist).padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
+                )
+            }
+        }
+        items(shelf.items, key = { it.browseId ?: it.videoId ?: it.title }) { item ->
+            io.musiync.app.ui.components.PlaylistCard(
+                title = item.title,
+                subtitle = item.subtitle,
+                thumbnailUrl = io.musiync.app.ui.components.cardArtwork(item.thumbnailUrl),
+                onClick = { onItemClick(item) },
+                onLongPress = { onItemLongPress(item) },
+            )
+        }
+    }
+}

@@ -356,6 +356,7 @@ import io.musiync.app.ui.screens.HomeScreen
 import io.musiync.app.ui.screens.LibraryGridPage
 import io.musiync.app.ui.screens.LibraryScreen
 import io.musiync.app.ui.screens.SearchScreen
+import io.musiync.app.ui.screens.LibraryCardsPage
 import androidx.compose.material.icons.rounded.WatchLater
 import io.musiync.app.ui.screens.LibraryLink
 import io.musiync.app.ui.screens.YouTubeListScreen
@@ -960,6 +961,21 @@ private fun BitChordApp(
     val youtubeFeed by viewModel.youtubeFeed.collectAsStateWithLifecycle()
     LaunchedEffect(signedIn) { viewModel.loadYouTubeFeed() }
     val homeChips = (youtubeFeed as? MainViewModel.YouTubeFeedState.Ready)?.chips.orEmpty()
+    // The device's music folders for Library — Music, and each folder of songs under it.
+    val localFolders by produceState(emptyList<ShelfItem>()) {
+        if (!LocalMediaRepository.hasStoragePermission(context)) return@produceState
+        value = runCatching {
+            LocalGroups.foldersOf("local:all", LocalMediaRepository.getLocalMusic(context)).map { group ->
+                ShelfItem(
+                    title = group.title,
+                    subtitle = "${group.songs.size} songs",
+                    thumbnailUrl = group.thumbnailUrl,
+                    videoId = null,
+                    browseId = group.browseId,
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
     // Home's topics ride in the bar (see belowBar) while YouTube's feed is the page.
     val homeChipsShown = route == null && detail == null && selectedTab == TAB_HOME && homeChips.isNotEmpty()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
@@ -3246,9 +3262,8 @@ private fun BitChordApp(
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
-                                LibraryGridPage(
+                                LibraryCardsPage(
                                     shelf = shelf,
-                                    gridState = libraryShowAllGridState,
                                     onItemClick = onLibraryItemClick,
                                     onItemLongPress = onBrowseLongPress,
                                     // Only the Playlists shelf can grow one — see
@@ -3867,6 +3882,7 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                                 // youtube.com's own lists, for a signed-in account, ahead of the folders.
                                 links = (if (signedIn) youtubeLibraryLinks() else emptyList()) + libraryLinks(),
+                                localFolders = localFolders,
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
                             )
                         }
