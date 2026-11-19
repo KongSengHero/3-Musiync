@@ -1205,12 +1205,7 @@ private fun LazyListScope.youtubeSearchResults(
                 )
             }
             is io.musiync.app.data.innertube.ChannelItem.Playlist -> item(key = key) {
-                PlaylistCard(
-                    title = item.title,
-                    subtitle = listOfNotNull(item.subtitle, item.countText).joinToString(" • "),
-                    thumbnailUrl = item.thumbnailUrl,
-                    onClick = { actions.onPlaylist(item) },
-                )
+                YouTubePlaylistCard(item, actions)
             }
             else -> Unit
         }

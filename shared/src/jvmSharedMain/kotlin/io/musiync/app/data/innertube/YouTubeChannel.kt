@@ -44,6 +44,8 @@ sealed interface ChannelItem {
         /** The cover's badge: "23 videos", "10 songs". */
         val countText: String?,
         val isAlbum: Boolean,
+        /** The owner's avatar, when YouTube sends one (signed in, mostly). */
+        val ownerAvatarUrl: String? = null,
     ) : ChannelItem
     data class Channel(
         val channelId: String,
@@ -241,6 +243,7 @@ object YouTubeChannelParser {
             countText = findAll(image ?: JsonObject(emptyMap()), "thumbnailBadgeViewModel")
                 .firstNotNullOfOrNull { text(it["text"]) },
             isAlbum = type.contains("ALBUM"),
+            ownerAvatarUrl = findAll(meta, "avatarViewModel").firstOrNull()?.obj("image")?.let(::largestSource),
         )
     }
 
