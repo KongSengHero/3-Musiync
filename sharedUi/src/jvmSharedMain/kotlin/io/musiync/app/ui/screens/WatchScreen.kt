@@ -1,6 +1,13 @@
 package io.musiync.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.zIndex
+import io.musiync.app.data.model.Song
 import io.musiync.app.ui.player.videoQualityLabel
 import androidx.compose.material.icons.rounded.MusicNote
 import kotlin.math.roundToInt
@@ -155,6 +162,10 @@ class WatchPlayer(
     val onFullscreen: (Boolean) -> Unit = {},
     val speed: Float = 1f,
     val onSpeed: (Float) -> Unit = {},
+    /** The app's queue, for "Up next" when the video is not from a YouTube playlist. */
+    val queue: List<Song> = emptyList(),
+    val queueIndex: Int = 0,
+    val onJump: (Int) -> Unit = {},
 )
 
 /** The watch page's requests, and where its taps go. */
@@ -168,6 +179,8 @@ class WatchActions(
     /** Plays [videos] in order from [index], as the queue — a YouTube playlist. */
     val playList: (videos: List<FeedVideo>, index: Int) -> Unit,
     val share: (videoId: String, title: String) -> Unit,
+    /** The next page of related videos and the token after it; null when it failed. */
+    val relatedMore: suspend (token: String) -> Pair<List<FeedVideo>, String?>? = { null },
 )
 
 private enum class Panel { DESCRIPTION, COMMENTS, QUEUE, SETTINGS }
@@ -176,8 +189,11 @@ private enum class Panel { DESCRIPTION, COMMENTS, QUEUE, SETTINGS }
  * A YouTube video the way the YouTube app shows it: the picture on top with
  * its controls, then the title and numbers, the channel with Subscribe, the
  * actions, the comments box and what to watch next. The description, the
- * comments (and a comment's replies) and the playlist open in a panel under
+ * comments (and a comment's replies) and the queue open in a panel under
  * the picture, which keeps playing above it.
+ *
+ * What it loads is kept in [WatchMode.pages], so minimizing and opening it
+ * again shows it at once.
  */
 @Composable
 fun WatchScreen(
@@ -189,12 +205,16 @@ fun WatchScreen(
     onCollapse: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var info by remember(videoId) { mutableStateOf<WatchInfo?>(null) }
+    val cached = remember(videoId) { WatchMode.pages[videoId] }
+    var info by remember(videoId) { mutableStateOf(cached?.info) }
     var failed by remember(videoId) { mutableStateOf(false) }
-    var comments by remember(videoId) { mutableStateOf<CommentsPage?>(null) }
+    var comments by remember(videoId) { mutableStateOf(cached?.comments) }
     var panel by remember(videoId) { mutableStateOf<Panel?>(null) }
-    var rating by remember(videoId) { mutableStateOf<Boolean?>(null) }
-    var subscribed by remember(videoId) { mutableStateOf<Boolean?>(null) }
+    var rating by remember(videoId) { mutableStateOf(cached?.rating) }
+    var subscribed by remember(videoId) { mutableStateOf(cached?.subscribed) }
+    var related by remember(videoId) { mutableStateOf(cached?.related.orEmpty()) }
+    var relatedToken by remember(videoId) { mutableStateOf(cached?.relatedToken) }
+    var relatedLoading by remember(videoId) { mutableStateOf(false) }
 
     fun load() {
         failed = false
@@ -203,16 +223,67 @@ fun WatchScreen(
             if (loaded == null) failed = true
             info = loaded
             subscribed = loaded?.subscribed
+            related = loaded?.related.orEmpty()
+            relatedToken = loaded?.relatedToken
             comments = loaded?.commentsToken?.let { actions.comments(it) }
         }
     }
     LaunchedEffect(videoId) { if (info == null) load() }
+    // Kept as it is now, for the next time this video's page opens.
+    SideEffect {
+        info?.let { WatchMode.pages[videoId] = WatchPage(it, comments, rating, subscribed, related, relatedToken) }
+    }
+    val moreRelated: () -> Unit = more@{
+        val token = relatedToken ?: return@more
+        if (relatedLoading) return@more
+        relatedLoading = true
+        scope.launch {
+            val page = actions.relatedMore(token)
+            related = (related + page?.first.orEmpty()).distinctBy { it.videoId }
+            relatedToken = page?.second?.takeIf { it != token && page.first.isNotEmpty() }
+            relatedLoading = false
+        }
+    }
+
+    // How far the page is being dragged: down to minimize (or leave full
+    // screen), up to go full screen. The page follows the finger.
+    var pull by remember { mutableFloatStateOf(0f) }
+    var settle by remember { mutableStateOf<Job?>(null) }
+    val density = LocalDensity.current
+    val travel = with(density) { 720.dp.toPx() }
+    val swipe = with(density) { 96.dp.toPx() }
+    val latest by rememberUpdatedState(player)
+    fun springBack() {
+        settle?.cancel()
+        settle = scope.launch { animate(pull, 0f, animationSpec = spring(dampingRatio = 0.8f)) { v, _ -> pull = v } }
+    }
+    // Slides away, then hands over to the mini player.
+    fun collapse() {
+        settle?.cancel()
+        settle = scope.launch {
+            animate(pull.coerceAtLeast(0f), travel, animationSpec = tween(220)) { v, _ -> pull = v }
+            onCollapse()
+        }
+    }
+    val onPull: (Float) -> Unit = { dy ->
+        settle?.cancel()
+        pull = if (latest.fullscreen) (pull + dy).coerceAtLeast(0f) else (pull + dy).coerceIn(-swipe * 1.5f, travel)
+    }
+    val onPullEnd: () -> Unit = {
+        val p = latest
+        when {
+            pull > swipe && p.fullscreen -> { p.onFullscreen(false); pull = 0f }
+            pull > swipe -> collapse()
+            pull < -swipe && !p.fullscreen -> { p.onFullscreen(true); pull = 0f }
+            else -> springBack()
+        }
+    }
 
     BackHandler {
         when {
             player.fullscreen -> player.onFullscreen(false)
             panel != null -> panel = null
-            else -> onCollapse()
+            else -> collapse()
         }
     }
     val seekMs: (Long) -> Unit = { ms ->
@@ -222,22 +293,40 @@ fun WatchScreen(
     if (player.fullscreen) {
         VideoArea(
             videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
-            onCollapse = onCollapse, onSettings = { player.onFullscreen(false); panel = Panel.SETTINGS },
+            onCollapse = { player.onFullscreen(false) }, onSettings = { player.onFullscreen(false); panel = Panel.SETTINGS },
             onChapters = { player.onFullscreen(false); panel = Panel.DESCRIPTION },
-            modifier = Modifier.fillMaxSize(),
+            onPull = onPull, onPullEnd = onPullEnd,
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pull },
         )
         return
     }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        Modifier.fillMaxSize()
+            .graphicsLayer {
+                // Down: the page goes with the finger, shrinking a little toward the mini player.
+                val down = (pull / travel).coerceIn(0f, 1f)
+                translationY = pull.coerceAtLeast(0f)
+                scaleX = 1f - 0.08f * down
+                scaleY = 1f - 0.08f * down
+                alpha = 1f - 0.4f * down
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         VideoArea(
             videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
-            onCollapse = onCollapse, onSettings = { panel = Panel.SETTINGS },
+            onCollapse = ::collapse, onSettings = { panel = Panel.SETTINGS },
             onChapters = { panel = Panel.DESCRIPTION },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            onPull = onPull, onPullEnd = onPullEnd,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).zIndex(1f).graphicsLayer {
+                // Up: the picture grows toward full screen.
+                val up = (-pull / swipe).coerceIn(0f, 1.5f)
+                scaleX = 1f + 0.08f * up
+                scaleY = 1f + 0.08f * up
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            },
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val shown = info
@@ -250,6 +339,9 @@ fun WatchScreen(
                     info = shown,
                     videoId = videoId,
                     comments = comments,
+                    related = related,
+                    moreRelated = moreRelated.takeIf { relatedToken != null },
+                    upNext = player.queue.getOrNull(player.queueIndex + 1).takeIf { shown.playlist == null },
                     rating = rating,
                     subscribed = subscribed,
                     actions = actions,
@@ -269,7 +361,7 @@ fun WatchScreen(
             }
             val open = panel
             androidx.compose.animation.AnimatedVisibility(
-                visible = open != null && (shown != null || open == Panel.SETTINGS),
+                visible = open != null && (shown != null || open == Panel.SETTINGS || open == Panel.QUEUE),
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
@@ -278,10 +370,46 @@ fun WatchScreen(
                     when (open) {
                         Panel.DESCRIPTION -> shown?.let { DescriptionPanel(it, player, seekMs, close) }
                         Panel.COMMENTS -> CommentsPanel(comments, actions, seekMs, close)
-                        Panel.QUEUE -> shown?.let { QueuePanel(it, videoId, actions, close) }
+                        Panel.QUEUE -> if (shown?.playlist != null) QueuePanel(shown, videoId, actions, close) else AppQueuePanel(player, close)
                         Panel.SETTINGS -> SettingsPanel(player, close)
                         null -> Unit
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The app's own queue, for a video not played from a YouTube playlist. */
+@Composable
+private fun AppQueuePanel(player: WatchPlayer, onClose: () -> Unit) {
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (player.queueIndex - 1).coerceAtLeast(0))
+    PanelHeader("Up next", trailing = "${player.queueIndex + 1}/${player.queue.size}", onClose = onClose)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+        itemsIndexed(player.queue, key = { i, s -> "aq:$i:${s.videoId}" }) { index, song ->
+            val current = index == player.queueIndex
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(if (current) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f) else Color.Transparent)
+                    .clickable { player.onJump(index) }
+                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.width(if (song.isVideo) 120.dp else 56.dp).aspectRatio(if (song.isVideo) 16f / 9f else 1f)
+                        .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    AsyncImage(song.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                    song.durationText?.let {
+                        Text(it, fontSize = 11.sp, color = Color.White,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -303,6 +431,8 @@ private fun VideoArea(
     onCollapse: () -> Unit,
     onSettings: () -> Unit,
     onChapters: () -> Unit,
+    onPull: (Float) -> Unit,
+    onPullEnd: () -> Unit,
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -329,8 +459,7 @@ private fun VideoArea(
     }
     // Held down: 2x until let go, as YouTube does.
     var boosted by remember { mutableStateOf<Float?>(null) }
-    val density = LocalDensity.current
-    val swipe = with(density) { 72.dp.toPx() }
+    val latestPull by rememberUpdatedState(onPull to onPullEnd)
     Box(
         modifier.background(Color.Black)
             .pointerInput(Unit) {
@@ -359,20 +488,12 @@ private fun VideoArea(
                 )
             }
             .pointerInput(Unit) {
-                var dy = 0f
                 detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = {
-                        val p = latestPlayer
-                        when {
-                            dy > swipe && p.fullscreen -> p.onFullscreen(false)
-                            dy > swipe -> onCollapse()
-                            dy < -swipe && !p.fullscreen -> p.onFullscreen(true)
-                        }
-                    },
+                    onDragEnd = { latestPull.second() },
+                    onDragCancel = { latestPull.second() },
                 ) { change, amount ->
                     change.consume()
-                    dy += amount
+                    latestPull.first(amount)
                 }
             }
             .pointerInput(Unit) {
@@ -545,6 +666,9 @@ private fun Details(
     info: WatchInfo,
     videoId: String,
     comments: CommentsPage?,
+    related: List<FeedVideo>,
+    moreRelated: (() -> Unit)?,
+    upNext: Song?,
     rating: Boolean?,
     subscribed: Boolean?,
     actions: WatchActions,
@@ -623,7 +747,7 @@ private fun Details(
                     }
                 }
             }
-            itemsIndexed(info.related, key = { i, v -> "related:$i:${v.videoId}" }) { _, video ->
+            itemsIndexed(related, key = { i, v -> "related:$i:${v.videoId}" }) { _, video ->
                 VideoCard(
                     title = video.title,
                     channel = video.channel,
@@ -636,6 +760,31 @@ private fun Details(
                     onLongPress = { actions.channel.onVideoMore(video) },
                     onChannelClick = video.channelId?.let { id -> { actions.channel.onChannel(id, video.channel) } },
                 )
+            }
+            // Reached the end of what is loaded: the next page, as YouTube does on scroll.
+            moreRelated?.let { more ->
+                item(key = "related-more:${related.size}") {
+                    LaunchedEffect(Unit) { more() }
+                    Loading()
+                }
+            }
+        }
+        // "Up next" in the app's own queue, when this is not a YouTube playlist.
+        if (info.playlist == null && upNext != null) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(PAGE_GUTTER).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(Panel.QUEUE) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = MaterialTheme.colorScheme.onSurface)
+                Column(Modifier.weight(1f)) {
+                    Text("Up next: ${upNext.title}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(upNext.artist, fontSize = 12.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Rounded.KeyboardArrowUp, null, tint = MaterialTheme.colorScheme.onSurface)
             }
         }
         // "Next" from the playlist being watched, over the foot of the page.
@@ -835,14 +984,14 @@ private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long
             item(key = "text") {
                 Column(
                     Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(14.dp),
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        // The whole box opens it, not only "...more"; open, it folds back up.
+                        .clickable { all = !all }.animateContentSize().padding(14.dp),
                 ) {
                     Text(richText(text), fontSize = 14.sp, lineHeight = 20.sp, color = on,
                         maxLines = if (all) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
-                    if (!all) {
-                        Text("...more", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on,
-                            modifier = Modifier.padding(top = 6.dp).clickable { all = true })
-                    }
+                    Text(if (all) "Show less" else "...more", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on,
+                        modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }

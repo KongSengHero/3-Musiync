@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import io.musiync.app.ui.screens.WatchMode
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -141,6 +143,9 @@ private val ART_CORNER = 8.dp
 /** Distance that makes a horizontal drag an intentional track change. */
 private val TRACK_SWIPE_THRESHOLD = 72.dp
 
+/** How far down the bar is pulled before letting go closes the player. */
+private val MINI_CLOSE_DISTANCE = 56.dp
+
 /**
  * How much further a drag may go sideways than up and still be a pull. A
  * thumb swiping up from the bottom of the screen travels on an arc, and judged
@@ -248,9 +253,31 @@ internal fun Modifier.miniPlayerGestures(
                 val moved = change.position - down.position
                 if (moved.getDistance() < viewConfiguration.touchSlop) continue
                 vertical = moved.y < 0f && abs(moved.x) < -moved.y * PULL_BIAS
-                // Downwards has nothing to do on the bar, and nor has a pull
-                // with no player to pull: left as they always were, a drag that
-                // ends inside the bar still counts as its tap.
+                // Downwards: the bar follows the finger, and far enough closes the player.
+                if (moved.y > 0f && abs(moved.x) < moved.y) {
+                    change.consume()
+                    val closeAt = MINI_CLOSE_DISTANCE.toPx()
+                    var dragged = moved.y
+                    lift.floatValue = -dragged
+                    val finished = drag(pointer) { c ->
+                        dragged = (dragged + c.positionChange().y).coerceAtLeast(0f)
+                        c.consume()
+                        lift.floatValue = -dragged
+                    }
+                    val from = lift.floatValue
+                    settle[0] = scope.launch {
+                        if (finished && dragged >= closeAt) {
+                            animate(from, from - closeAt, animationSpec = tween(160)) { value, _ -> lift.floatValue = value }
+                            WatchMode.closePlayer()
+                            lift.floatValue = 0f
+                        } else {
+                            animate(from, 0f, animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)) { value, _ -> lift.floatValue = value }
+                        }
+                    }
+                    return@awaitEachGesture
+                }
+                // A pull with no player to pull has nothing to do: left as it
+                // always was, a drag that ends inside the bar still counts as its tap.
                 if (!vertical && abs(moved.x) < abs(moved.y)) return@awaitEachGesture
                 if (vertical && currentPull == null) return@awaitEachGesture
                 change.consume()

@@ -402,6 +402,21 @@ object MusicVideoEngine {
     /** Streams being resolved ahead of their track, by video, with the height asked. */
     private val prefetching = HashMap<String, Pair<Int, kotlinx.coroutines.Deferred<InnerTubeXResolver.VideoStream?>>>()
 
+    /** Videos opened on YouTube's watch page: shown whatever their shape. */
+    private val watched = HashSet<String>()
+
+    /**
+     * [videoId] is open on the watch page: a tall or square picture is still a
+     * picture there (not a cover held still), and an earlier failure gets
+     * another try. Then [prefetch]. Main thread.
+     */
+    fun watch(videoId: String) {
+        watched += videoId
+        noPicture -= videoId
+        prefetch(videoId)
+        refresh()
+    }
+
     /**
      * Starts resolving [videoId]'s picture now, while the audio is still being
      * resolved, so it is ready when its track starts instead of being asked for
@@ -459,7 +474,7 @@ object MusicVideoEngine {
             }
             if (loadedId != videoId) return@launch
             // A catalogue track's "video" is its cover held still; nothing to show.
-            if (stream == null || stream.aspect < MIN_VIDEO_ASPECT) {
+            if (stream == null || (stream.aspect < MIN_VIDEO_ASPECT && videoId !in watched)) {
                 noPicture += videoId
                 loadedId = null
                 return@launch

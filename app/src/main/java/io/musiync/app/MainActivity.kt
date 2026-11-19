@@ -103,6 +103,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.slideInVertically
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -4496,6 +4501,11 @@ private fun BitChordApp(
 
         val playerRaised = showNowPlaying && playerSong != null
 
+        // ---- YouTube watch page ----
+        // Over the app but under its menus and dialogs, so a ⋯ opened from it
+        // shows on top. It follows whatever the player moves on to.
+        WatchHost(player, controller, togglePlayPause, watchActions)
+
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
         // its way out — see [pageBackdrop]. Read in a scope of its own, as
@@ -5657,11 +5667,6 @@ private fun BitChordApp(
             }
         }
 
-        // ---- YouTube watch page ----
-        // Over everything; it follows whatever the player moves on to. The
-        // chevron (or Back) leaves it, and the mini player carries on.
-        WatchHost(player, controller, togglePlayPause, watchActions)
-
         // ---- Diwali greeting ----
         AnimatedVisibility(
             visible = showDiwali,
@@ -6617,6 +6622,11 @@ private fun youtubeWatchActions(
         }
     },
     rate = { id, like -> withContext(Dispatchers.IO) { runCatching { Innertube.youtubeRate(id, like) }.isSuccess } },
+    relatedMore = { token ->
+        withContext(Dispatchers.IO) {
+            runCatching { YouTubeWatchParser.relatedMore(Innertube.youtubeNextContinuation(token)) }.getOrNull()
+        }
+    },
     channel = channel,
     playList = { videos, index ->
         videos.forEach { MusicOnlyPlayback.keep(it.videoId) }
@@ -6648,11 +6658,54 @@ private fun WatchHost(
     actions: WatchActions,
 ) {
     val song = player.song
-    SideEffect { WatchMode.follow(song) }
-    val open = WatchMode.watching ?: return
-    // Asked for alongside the audio rather than after it, so the picture is ready when the sound starts.
-    LaunchedEffect(open.first) { MusicVideoEngine.prefetch(open.first) }
-    WatchOverlay(open.first, open.second, player, controller, togglePlayPause, actions)
+    SideEffect {
+        WatchMode.follow(song)
+        WatchMode.closePlayer = {
+            controller?.stop()
+            controller?.clearMediaItems()
+            WatchMode.minimize()
+        }
+    }
+    val open = WatchMode.watching
+    // The last page shown, so it can still be drawn while it slides away.
+    val last = remember { arrayOfNulls<Pair<String, String?>>(1) }
+    if (open != null) last[0] = open
+    val currentSong by rememberUpdatedState(song)
+    open?.first?.let { id ->
+        LaunchedEffect(id) {
+            // Asked for alongside the audio rather than after it, so the picture is ready when the sound starts.
+            MusicVideoEngine.watch(id)
+            holdSoundForPicture(id, controller) { currentSong?.videoId }
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = open != null,
+        enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
+        exit = fadeOut(tween(150)),
+    ) {
+        val shown = open ?: last[0] ?: return@AnimatedVisibility
+        WatchOverlay(shown.first, shown.second, player, controller, togglePlayPause, actions)
+    }
+}
+
+/**
+ * A video just started from the watch page: its sound waits, paused, until
+ * the picture's first frame is up (or a few seconds, whichever comes first),
+ * so the two start together instead of the sound running on alone.
+ */
+private suspend fun holdSoundForPicture(
+    videoId: String,
+    controller: androidx.media3.session.MediaController?,
+    playing: () -> String?,
+) {
+    val c = controller ?: return
+    // Wait for the track to become the player's; a page reopened on a running video has nothing to hold.
+    withTimeoutOrNull(6_000) { snapshotFlow { playing() }.first { it == videoId } } ?: return
+    if (MusicVideoEngine.shownVideoId.value == videoId || c.currentPosition > 3_000) return
+    if (!MusicOnlyPlayback.showsPicture(videoId)) return
+    c.pause()
+    withTimeoutOrNull(8_000) { MusicVideoEngine.shownVideoId.first { it == videoId } }
+    if (playing() == videoId) c.play()
 }
 
 /** YouTube's watch page over the app, following whatever the player moves on to. */
@@ -6709,6 +6762,9 @@ private fun WatchOverlay(
                 speed = value
                 controller?.setPlaybackSpeed(value)
             },
+            queue = player.queue,
+            queueIndex = player.queueIndex,
+            onJump = { index -> controller?.seekTo(index, 0L) },
         ),
         actions = actions,
         onCollapse = WatchMode::minimize,

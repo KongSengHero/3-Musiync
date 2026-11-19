@@ -101,10 +101,7 @@ object YouTubeWatchParser {
             ?.str("title")
         val results = response.obj("contents")?.obj("twoColumnWatchNextResults")
         val related = results?.obj("secondaryResults")?.obj("secondaryResults")
-        val relatedVideos = related?.arr("results").orEmpty().mapNotNull { item ->
-            item.obj("lockupViewModel")?.let(YouTubeFeedParser::fromLockup)
-                ?: item.obj("compactVideoRenderer")?.let(YouTubeFeedParser::fromVideoRenderer)
-        }
+        val relatedVideos = related?.let(::relatedIn).orEmpty()
         val commentsSection = findAll(results ?: response, "itemSectionRenderer")
             .firstOrNull { it.str("sectionIdentifier")?.contains("comment") == true }
         return WatchInfo(
@@ -182,6 +179,19 @@ object YouTubeWatchParser {
     )
 
     /** A page of comments, or of a comment's replies. */
+    /**
+     * Related videos anywhere under [node]: straight in the list, or inside the
+     * section the "All / From the channel / Related" chips wrap them in.
+     */
+    private fun relatedIn(node: JsonElement): List<FeedVideo> =
+        (findAll(node, "lockupViewModel").mapNotNull(YouTubeFeedParser::fromLockup) +
+            findAll(node, "compactVideoRenderer").mapNotNull(YouTubeFeedParser::fromVideoRenderer))
+            .distinctBy { it.videoId }
+
+    /** A further page of related videos, from [WatchInfo.relatedToken] or the last page's token. */
+    fun relatedMore(response: JsonElement): Pair<List<FeedVideo>, String?> =
+        relatedIn(response) to tokenIn(response)
+
     fun comments(response: JsonElement): CommentsPage {
         val payloads = findAll(response, "commentEntityPayload")
             .associateBy { it.obj("properties")?.str("commentId") }

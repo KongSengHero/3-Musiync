@@ -4,7 +4,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.musiync.app.data.innertube.CommentsPage
+import io.musiync.app.data.innertube.FeedVideo
+import io.musiync.app.data.innertube.WatchInfo
 import io.musiync.app.data.model.Song
+
+/** A watch page as it was left: what was loaded, and what the listener did on it. */
+internal class WatchPage(
+    val info: WatchInfo,
+    var comments: CommentsPage?,
+    var rating: Boolean?,
+    var subscribed: Boolean?,
+    var related: List<FeedVideo>,
+    var relatedToken: String?,
+)
 
 /**
  * Which player a video opens in — YouTube's watch page or the music player —
@@ -30,6 +43,17 @@ object WatchMode {
 
     /** Closes the music player; set by the app. */
     var closeMusicPlayer: () -> Unit = {}
+
+    /** Stops playback and empties the queue: the mini player swiped down. Set by the app. */
+    var closePlayer: () -> Unit = {}
+
+    /**
+     * What each recent watch page loaded, so minimizing and opening it again
+     * shows it at once instead of asking YouTube for all of it again.
+     */
+    internal val pages = object : LinkedHashMap<String, WatchPage>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, WatchPage>?) = size > 12
+    }
 
     fun watch(videoId: String, playlistId: String? = null) {
         chosen[videoId] = true
