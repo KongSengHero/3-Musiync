@@ -219,10 +219,10 @@ fun LazyListScope.topPicksSkeleton() {
 }
 
 /** What a card says: the small coloured line, the title, and an optional line under it. */
-private class CardText(val eyebrow: String, val title: String, val subtitle: String)
+class CardText(val eyebrow: String, val title: String, val subtitle: String)
 
 @Composable
-private fun cardText(pick: TopPick, listenerName: String?): CardText {
+fun cardText(pick: TopPick, listenerName: String?): CardText {
     val artist = pick.artistName.orEmpty()
     return when (pick.kind) {
         TopPickKind.LATEST_RELEASE -> CardText(
@@ -1596,7 +1596,7 @@ fun MoodGridPage(
 
 /** A mood's square tile and its name under it, sized like a [ShelfCard]. */
 @Composable
-private fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, modifier: Modifier) {
+fun MoodTile(mood: TopPickMood, onClick: (TopPickMood, String) -> Unit, modifier: Modifier) {
     val title = stringResource(mood.titleRes())
     Column(modifier.clickable { onClick(mood, title) }) {
         Box(
