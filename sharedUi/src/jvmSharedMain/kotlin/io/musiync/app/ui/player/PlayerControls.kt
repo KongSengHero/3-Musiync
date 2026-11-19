@@ -473,6 +473,24 @@ internal fun TransportRow(
     onNext: () -> Unit,
     compact: Boolean = false,
 ) {
+    val style by PlayerSettings.playerStyle.collectAsStateWithLifecycle()
+    if (!compact && style != io.musiync.app.data.settings.PlayerStyle.CLASSIC) {
+        val haptics = rememberHaptics()
+        io.musiync.app.ui.player.mochy.FlagshipTransportRow(
+            isPlaying = isPlaying,
+            isLoading = isLoading,
+            previousEnabled = previousEnabled,
+            nextEnabled = nextEnabled,
+            onPrevious = { haptics.play(Haptic.SkipPrevious); onPrevious() },
+            onPlayPause = { haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume); onPlayPause() },
+            onNext = { haptics.play(Haptic.SkipNext); onNext() },
+            previousLabel = stringResource(Res.string.widget_previous),
+            playLabel = stringResource(Res.string.play),
+            pauseLabel = stringResource(Res.string.pause),
+            nextLabel = stringResource(Res.string.widget_next),
+        )
+        return
+    }
     val playSize = if (compact) 58.dp else 74.dp
     val playTouch = if (compact) 76.dp else 92.dp
     val skipSize = if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
@@ -1214,7 +1232,7 @@ internal fun OutputCaption(
 }
 
 /** The three fields of a party the player draws — see [OutputPartyPill]. */
-private data class PartyBadge(
+internal data class PartyBadge(
     val inParty: Boolean,
     val members: Int,
     val hostFirstName: String?,
@@ -1258,7 +1276,7 @@ internal fun rememberControlsLocked(): Boolean {
  * of these three fields.
  */
 @Composable
-private fun rememberPartyBadge(): PartyBadge {
+internal fun rememberPartyBadge(): PartyBadge {
     val badges = remember {
         PlayerPlatform.host.party.map { it.badge() }.distinctUntilChanged()
     }

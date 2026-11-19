@@ -169,6 +169,12 @@ import io.musiync.app.data.lyrics.LyricLine
 import io.musiync.app.data.lyrics.LyricsSource
 import io.musiync.app.data.settings.LastPlayerScreen
 import io.musiync.app.data.settings.PlayerTheme
+import io.musiync.app.data.settings.PlayerStyle
+import io.musiync.app.ui.player.mochy.MochyBackdrop
+import io.musiync.app.ui.player.mochy.discCover
+import io.musiync.app.ui.player.mochy.rememberDiscAngle
+import io.musiync.app.data.settings.PlayerCoverStyle
+import io.musiync.app.ui.player.mochy.rememberAmbientColors
 import io.musiync.app.data.model.LikeStatus
 import io.musiync.app.data.model.PlaybackSourceType
 import io.musiync.app.data.model.PLAYER_ART_PX
@@ -999,9 +1005,12 @@ fun NowPlayingScreen(
     val canvasCover = remember(canvas?.url) { mutableFloatStateOf(0f) }
     // What the main player stands on — see [PlayerTheme].
     val playerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
+    val playerStyle by PlayerSettings.playerStyle.collectAsStateWithLifecycle()
+    // Mochy's cover styles, on its flagship: edge to edge, squared, or a disc.
+    val coverStyle by PlayerSettings.playerCoverStyle.collectAsStateWithLifecycle()
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
-    val tintsOffClip = playerTheme != PlayerTheme.SIMPLE
+    val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && !playerTheme.mochy
     // How often those colours are re-read — see CanvasArtworkPlayer's
     // refreshFrameEveryMs.
     val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
@@ -1404,8 +1413,13 @@ fun NowPlayingScreen(
     // A music video sits in the card's place at its own 16:9, never full bleed.
     val heroMode = !videoMode && (
         spotifyCanvasOnPhone ||
-            (fullBleedArt && playerFillsWindow(windowWidth))
+            (
+                (if (playerStyle == PlayerStyle.CLASSIC) fullBleedArt else coverStyle == PlayerCoverStyle.EDGE_TO_EDGE) &&
+                    playerFillsWindow(windowWidth)
+                )
         )
+    val discCover = playerStyle != PlayerStyle.CLASSIC && coverStyle.isDisc && !heroMode
+    val discAngle = rememberDiscAngle(spinning = discCover && isPlaying)
 
     // Whether there's a still image to blow out — a placeholder tile is a card
     // or it is nothing, and going full-bleed with one would just tint the top
@@ -1661,7 +1675,21 @@ fun NowPlayingScreen(
     // Lyrics, output and queue, with the output name under them — the row both
     // layouts end on, and the only thing in the landscape player's left column
     // besides the sleeve.
-    val playerActions: @Composable () -> Unit = {
+    val playerActions: @Composable () -> Unit = flagship@{
+        if (playerStyle != PlayerStyle.CLASSIC && !queueOpen) {
+            Spacer(Modifier.height(6.dp))
+            FlagshipPills(
+                lyricsOpen = lyricsOpen,
+                queueOpen = queueOpen,
+                accountName = accountName,
+                onToggleLyrics = toggleLyrics,
+                onToggleQueue = toggleQueue,
+                onOpenOutput = openAudioOutput,
+                onOpenMembers = openListenTogetherMembers,
+            )
+            Spacer(Modifier.height(18.dp + 20.dp - 6.dp))
+            return@flagship
+        }
         PlayerActionRow(
             lyricsOpen = lyricsOpen,
             queueOpen = queueOpen,
@@ -1781,7 +1809,7 @@ fun NowPlayingScreen(
         // Straight away when it is the main player's backdrop too: the decode
         // and blur run off the main thread, and the last cover's blur is held
         // on screen until this one is ready.
-        prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
+        prepare = playerTheme == PlayerTheme.SIMPLE || playerTheme.mochy || landscape || tabletArtworkBackdrop ||
             lyricsOpen || queueOpen || playerPrewarmStage >= 1,
     )
     // One movable Image node, not two backdrop call sites. Compose carries it
@@ -2368,12 +2396,16 @@ fun NowPlayingScreen(
                 val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
                 val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                // Mochy's backdrops: its own colours under the cover's blurred copy,
+                // with the plain blurred cover taking over for the lyrics and queue.
+                val mochyBackdrop = !tabletArtworkBackdrop && playerTheme.mochy
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
                         (tabletArtworkBackdrop || fullArtworkBlurImage != null) &&
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
-                        (!artworkMeshBackdrop || lyricsOpen || queueOpen)
+                        (!artworkMeshBackdrop || lyricsOpen || queueOpen) &&
+                        (!mochyBackdrop || lyricsOpen || queueOpen)
                     ) 1f else 0f,
                     animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
@@ -2419,6 +2451,15 @@ fun NowPlayingScreen(
                         alpha = {
                             if (spotifyCanvasPresentation || fullArtworkBackdropAlpha >= 1f) 0f else 1f
                         },
+                    )
+                }
+                if (mochyBackdrop && !spotifyCanvasPresentation) {
+                    MochyBackdrop(
+                        theme = playerTheme,
+                        colors = rememberAmbientColors(remoteArt),
+                        running = isPlaying && !lyricsOpen && !queueOpen && !dockMoving,
+                        blurredCover = { m -> if (fullArtworkBlurImage != null) FullArtworkBlurBackdrop(image = fullArtworkBlurImage, modifier = m) },
+                        modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
                     )
                 }
                 fullArtworkBlurContent(
@@ -3167,7 +3208,8 @@ fun NowPlayingScreen(
                         // it docks.
                         fun sleeveShown(): Float = bannerShown() * dockT()
                         fun sleeveCorner(): Dp {
-                            val corner = 8.dp * (1f - sleeveShown())
+                            // a disc is round: a corner past half the side clamps to a circle
+                            val corner = if (discCover) 2000.dp else 8.dp * (1f - sleeveShown())
                             val t = dockT()
                             return if (dock == null || t >= 1f) corner else lerp(dock.miniArtCorner(), corner, t)
                         }
@@ -3415,6 +3457,7 @@ fun NowPlayingScreen(
                                 // [PlayerArtwork.loaded] still flips the moment it does.
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .then(if (discCover) Modifier.discCover(coverStyle, discAngle, settle = { dockT() * (1f - p()) }) else Modifier)
                                     .drawWithContent {
                                         val frame = still()
                                         if (frame == null) {
@@ -4194,6 +4237,18 @@ fun NowPlayingScreen(
                     }
                     }
                     }
+                }
+                if (!playerStyle.flagshipFamily && !lyricsOpen && !queueOpen && !videoMode) {
+                    MochyStyleOverlay(
+                        style = playerStyle, song = song, artwork = remoteArt, isPlaying = isPlaying,
+                        position = position, durationMs = durationMs, lyrics = lyrics,
+                        previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                        nextEnabled = !controlsLocked && hasNext,
+                        onPlayPause = onPlayPause, onPrevious = onPrevious, onNext = onNext,
+                        onSeekFraction = { if (controlsLocked) onBlockedControl() else onSeekFraction(it) }, onOpenLyrics = toggleLyrics,
+                        onOpenQueue = toggleQueue, onOpenMenu = onOpenMenu,
+                        alpha = { if (docking()) dockFade() else 1f },
+                    )
                 }
             }
         }

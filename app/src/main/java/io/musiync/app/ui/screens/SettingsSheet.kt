@@ -171,6 +171,8 @@ import io.musiync.app.data.settings.DownloadQuality
 import io.musiync.app.data.settings.ThemeMode
 import io.musiync.app.data.settings.AppFont
 import io.musiync.app.data.settings.PlayerTheme
+import io.musiync.app.data.settings.PlayerStyle
+import io.musiync.app.data.settings.PlayerCoverStyle
 import io.musiync.app.data.stats.Backup
 import io.musiync.app.playback.AudioCache
 import io.musiync.app.ui.player.fullBleedArtworkAvailable
@@ -258,6 +260,8 @@ fun SettingsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+    val playerStyle by AppSettings.playerStyle.collectAsStateWithLifecycle()
+    val playerCoverStyle by AppSettings.playerCoverStyle.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
@@ -1164,11 +1168,36 @@ fun SettingsScreen(
                     title = playerThemeTitle,
                     subtitle = playerTheme.description(),
                 )
-                SegmentedControl(
+                ChipChoices(
                     options = PlayerTheme.entries.map { it.localizedLabel() },
                     selectedIndex = PlayerTheme.entries.indexOf(playerTheme),
                     onSelect = { AppSettings.setPlayerTheme(PlayerTheme.entries[it]) },
-                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            val playerStyleTitle = stringResource(R.string.player_style)
+            row(playerStyleTitle, "mochy", "player", "style", "poster", "timeline", "lyrics", "flagship", "classic") {
+                SettingsRow(
+                    icon = SfIcons.PlayCircle,
+                    title = playerStyleTitle,
+                    subtitle = stringResource(R.string.player_style_subtitle),
+                )
+                ChipChoices(
+                    options = PlayerStyle.entries.map { it.localizedLabel() },
+                    selectedIndex = PlayerStyle.entries.indexOf(playerStyle),
+                    onSelect = { AppSettings.setPlayerStyle(PlayerStyle.entries[it]) },
+                )
+            }
+            val playerCoverStyleTitle = stringResource(R.string.player_cover_style)
+            row(playerCoverStyleTitle, "mochy", "cover", "disc", "vinyl", "turntable", "record", "square") {
+                SettingsRow(
+                    icon = SfIcons.LibraryMusic,
+                    title = playerCoverStyleTitle,
+                    subtitle = stringResource(R.string.player_cover_style_subtitle),
+                )
+                ChipChoices(
+                    options = PlayerCoverStyle.entries.map { it.localizedLabel() },
+                    selectedIndex = PlayerCoverStyle.entries.indexOf(playerCoverStyle),
+                    onSelect = { AppSettings.setPlayerCoverStyle(PlayerCoverStyle.entries[it]) },
                 )
             }
             val animatedCoverArtTitle = stringResource(R.string.animated_cover_art)
@@ -2082,18 +2111,26 @@ private fun ThemeMode.localizedLabel(): String = stringResource(
 @Composable
 private fun PlayerTheme.localizedLabel(): String = stringResource(
     when (this) {
+        PlayerTheme.AMBIENT -> R.string.player_theme_ambient
         PlayerTheme.DEFAULT -> R.string.player_theme_default
         PlayerTheme.LEGACY -> R.string.player_theme_legacy
         PlayerTheme.SIMPLE -> R.string.player_theme_simple
+        PlayerTheme.COVER_GRADIENT -> R.string.player_theme_cover_gradient
+        PlayerTheme.DARK_GRADIENT -> R.string.player_theme_dark_gradient
+        PlayerTheme.SOLID -> R.string.player_theme_solid
     },
 )
 
 @Composable
 private fun PlayerTheme.description(): String = stringResource(
     when (this) {
+        PlayerTheme.AMBIENT -> R.string.player_theme_ambient_subtitle
         PlayerTheme.DEFAULT -> R.string.player_theme_default_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
+        PlayerTheme.COVER_GRADIENT -> R.string.player_theme_cover_gradient_subtitle
+        PlayerTheme.DARK_GRADIENT -> R.string.player_theme_dark_gradient_subtitle
+        PlayerTheme.SOLID -> R.string.player_theme_solid_subtitle
     },
 )
 

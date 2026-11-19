@@ -247,6 +247,8 @@ interface PlayerSettingsSource {
     val hideStatusBar: StateFlow<Boolean>
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
     val playerTheme: StateFlow<PlayerTheme>
+    val playerStyle: StateFlow<io.musiync.app.data.settings.PlayerStyle>
+    val playerCoverStyle: StateFlow<io.musiync.app.data.settings.PlayerCoverStyle>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
