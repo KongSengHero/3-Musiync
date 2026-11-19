@@ -166,6 +166,9 @@ import io.musiync.app.data.lyrics.LyricLine
 import io.musiync.app.data.lyrics.LyricsSource
 import io.musiync.app.data.settings.LastPlayerScreen
 import io.musiync.app.data.settings.PlayerTheme
+import io.musiync.app.data.settings.PlayerStyle
+import io.musiync.app.ui.player.mochy.MochyBackdrop
+import io.musiync.app.ui.player.mochy.rememberAmbientColors
 import io.musiync.app.data.model.LikeStatus
 import io.musiync.app.data.model.PlaybackSourceType
 import io.musiync.app.data.model.PLAYER_ART_PX
@@ -996,9 +999,10 @@ fun NowPlayingScreen(
     val canvasCover = remember(canvas?.url) { mutableFloatStateOf(0f) }
     // What the main player stands on — see [PlayerTheme].
     val playerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
+    val playerStyle by PlayerSettings.playerStyle.collectAsStateWithLifecycle()
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
-    val tintsOffClip = playerTheme != PlayerTheme.SIMPLE
+    val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && !playerTheme.mochy
     // How often those colours are re-read — see CanvasArtworkPlayer's
     // refreshFrameEveryMs.
     val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
@@ -1658,7 +1662,21 @@ fun NowPlayingScreen(
     // Lyrics, output and queue, with the output name under them — the row both
     // layouts end on, and the only thing in the landscape player's left column
     // besides the sleeve.
-    val playerActions: @Composable () -> Unit = {
+    val playerActions: @Composable () -> Unit = flagship@{
+        if (playerStyle != PlayerStyle.CLASSIC && !queueOpen) {
+            Spacer(Modifier.height(6.dp))
+            FlagshipPills(
+                lyricsOpen = lyricsOpen,
+                queueOpen = queueOpen,
+                accountName = accountName,
+                onToggleLyrics = toggleLyrics,
+                onToggleQueue = toggleQueue,
+                onOpenOutput = openAudioOutput,
+                onOpenMembers = openListenTogetherMembers,
+            )
+            Spacer(Modifier.height(18.dp + 20.dp - 6.dp))
+            return@flagship
+        }
         PlayerActionRow(
             lyricsOpen = lyricsOpen,
             queueOpen = queueOpen,
@@ -1778,7 +1796,7 @@ fun NowPlayingScreen(
         // Straight away when it is the main player's backdrop too: the decode
         // and blur run off the main thread, and the last cover's blur is held
         // on screen until this one is ready.
-        prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
+        prepare = playerTheme == PlayerTheme.SIMPLE || playerTheme.mochy || landscape || tabletArtworkBackdrop ||
             lyricsOpen || queueOpen || playerPrewarmStage >= 1,
     )
     // One movable Image node, not two backdrop call sites. Compose carries it
@@ -2365,12 +2383,16 @@ fun NowPlayingScreen(
                 val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
                 val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                // Mochy's backdrops: its own colours under the cover's blurred copy,
+                // with the plain blurred cover taking over for the lyrics and queue.
+                val mochyBackdrop = !tabletArtworkBackdrop && playerTheme.mochy
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
                         (tabletArtworkBackdrop || fullArtworkBlurImage != null) &&
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
-                        (!artworkMeshBackdrop || lyricsOpen || queueOpen)
+                        (!artworkMeshBackdrop || lyricsOpen || queueOpen) &&
+                        (!mochyBackdrop || lyricsOpen || queueOpen)
                     ) 1f else 0f,
                     animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
@@ -2416,6 +2438,15 @@ fun NowPlayingScreen(
                         alpha = {
                             if (spotifyCanvasPresentation || fullArtworkBackdropAlpha >= 1f) 0f else 1f
                         },
+                    )
+                }
+                if (mochyBackdrop && !spotifyCanvasPresentation) {
+                    MochyBackdrop(
+                        theme = playerTheme,
+                        colors = rememberAmbientColors(remoteArt),
+                        running = isPlaying && !lyricsOpen && !queueOpen && !dockMoving,
+                        blurredCover = { m -> if (fullArtworkBlurImage != null) FullArtworkBlurBackdrop(image = fullArtworkBlurImage, modifier = m) },
+                        modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
                     )
                 }
                 fullArtworkBlurContent(

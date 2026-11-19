@@ -606,7 +606,13 @@ object AppSettings {
      * its cost (blobs that drift are a full-screen blur redrawn while they move,
      * where a mesh is drawn once per track and then composited).
      */
-    val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
+    val playerTheme = MutableStateFlow(PlayerTheme.AMBIENT)
+
+    /** Mochy's whole-player design: the flagship, our classic player, or one of its alternates. */
+    val playerStyle = MutableStateFlow(PlayerStyle.FLAGSHIP)
+
+    /** How the flagship shows the cover: edge to edge, square, a disc or a turntable. */
+    val playerCoverStyle = MutableStateFlow(PlayerCoverStyle.EDGE_TO_EDGE)
 
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
@@ -1068,8 +1074,14 @@ object AppSettings {
         playerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
         }.getOrElse {
-            if (prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)) PlayerTheme.LEGACY else PlayerTheme.DEFAULT
+            if (prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)) PlayerTheme.LEGACY else PlayerTheme.AMBIENT
         }
+        playerStyle.value = runCatching {
+            PlayerStyle.valueOf(prefs.getString(KEY_PLAYER_STYLE, null).orEmpty())
+        }.getOrDefault(PlayerStyle.FLAGSHIP)
+        playerCoverStyle.value = runCatching {
+            PlayerCoverStyle.valueOf(prefs.getString(KEY_PLAYER_COVER_STYLE, null).orEmpty())
+        }.getOrDefault(PlayerCoverStyle.EDGE_TO_EDGE)
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(
                 prefs.getString(KEY_LAST_PLAYER_SCREEN, null) ?: LastPlayerScreen.MAIN.name,
@@ -1724,6 +1736,16 @@ object AppSettings {
         prefs.edit().putString(KEY_PLAYER_THEME, value.name).apply()
     }
 
+    fun setPlayerStyle(value: PlayerStyle) {
+        playerStyle.value = value
+        prefs.edit().putString(KEY_PLAYER_STYLE, value.name).apply()
+    }
+
+    fun setPlayerCoverStyle(value: PlayerCoverStyle) {
+        playerCoverStyle.value = value
+        prefs.edit().putString(KEY_PLAYER_COVER_STYLE, value.name).apply()
+    }
+
     fun setLastPlayerScreen(value: LastPlayerScreen) {
         if (lastPlayerScreen.value == value) return
         lastPlayerScreen.value = value
@@ -2330,6 +2352,8 @@ object AppSettings {
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_PLAYER_THEME = "player_theme"
+    private const val KEY_PLAYER_STYLE = "player_style"
+    private const val KEY_PLAYER_COVER_STYLE = "player_cover_style"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
     private const val KEY_SYNCED_LYRICS = "synced_lyrics"

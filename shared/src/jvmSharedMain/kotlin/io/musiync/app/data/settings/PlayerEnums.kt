@@ -29,6 +29,9 @@ enum class AudioQuality(
 
 /** What the phone's main player stands on, below the artwork. */
 enum class PlayerTheme {
+    /** Mochy's flagship: the cover's colours drifting under its blurred copy. */
+    AMBIENT,
+
     /** The artwork's own colours hung off its bottom edge, as a mesh. */
     DEFAULT,
 
@@ -37,6 +40,56 @@ enum class PlayerTheme {
 
     /** The cover blurred across the whole screen, as the lyrics and queue are. */
     SIMPLE,
+
+    /** Mochy: the cover's two bottom-edge colours as a soft gradient. */
+    COVER_GRADIENT,
+
+    /** Mochy: the cover's deep colour fading to black. */
+    DARK_GRADIENT,
+
+    /** Mochy: one flat colour taken from the cover. */
+    SOLID,
+    ;
+
+    /** Mochy's backdrops: drawn from the cover's ambient tones, over its blur. */
+    val mochy: Boolean get() = this == AMBIENT || this == COVER_GRADIENT || this == DARK_GRADIENT || this == SOLID
+}
+
+/** The whole player's design, from Mochy's player selector. */
+enum class PlayerStyle {
+    /** Mochy's flagship: its transport, pills and frosted cover. */
+    FLAGSHIP,
+
+    /** Musiync's own player, as it was before the Mochy port. */
+    CLASSIC,
+
+    /** Mochy's poster: a big title under the cover, like a gig poster. */
+    POSTER,
+
+    /** Mochy's timeline: a round cover riding a big time line. */
+    TIMELINE,
+
+    /** Mochy's lyrics stage: the words fill the screen. */
+    LYRICS,
+    ;
+
+    /** Drawn by the regular player (cover, lyrics, queue), not a design of its own. */
+    val flagshipFamily: Boolean get() = this == FLAGSHIP || this == CLASSIC
+}
+
+/** How the flagship shows the cover, from Mochy's cover styles. */
+enum class PlayerCoverStyle {
+    EDGE_TO_EDGE,
+    SQUARED,
+    DISC_SMALL_FULL,
+    DISC_SMALL_LABEL,
+    DISC_BIG_FULL,
+    DISC_BIG_LABEL,
+    DISC_ALBUM,
+    TURNTABLE,
+    ;
+
+    val isDisc: Boolean get() = this != EDGE_TO_EDGE && this != SQUARED
 }
 
 /** The surface that was last open inside the expanded player. */
