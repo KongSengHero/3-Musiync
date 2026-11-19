@@ -1,6 +1,11 @@
 package io.musiync.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import io.musiync.app.ui.player.videoQualityLabel
+import androidx.compose.material.icons.rounded.MusicNote
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -315,15 +320,33 @@ private fun VideoArea(
         }
     }
     LaunchedEffect(player.fullscreen) { if (!player.fullscreen) fill = false }
-    val fraction = dragFraction
-        ?: if (player.durationMs > 0) (player.position.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
-    val chapter = chapters.lastOrNull { it.startMs <= player.position.positionMs }
+    // Read in draw and layout only, so the playhead's tick redraws the bar
+    // without recomposing the whole player twice a second.
+    val fraction = {
+        dragFraction ?: latestPlayer.let { p ->
+            if (p.durationMs > 0) (p.position.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
+        }
+    }
+    // Held down: 2x until let go, as YouTube does.
+    var boosted by remember { mutableStateOf<Float?>(null) }
     val density = LocalDensity.current
     val swipe = with(density) { 72.dp.toPx() }
     Box(
         modifier.background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(
+                    onPress = {
+                        tryAwaitRelease()
+                        boosted?.let { before -> latestPlayer.onSpeed(before) }
+                        boosted = null
+                    },
+                    onLongPress = {
+                        val p = latestPlayer
+                        if (p.speed < 2f) {
+                            boosted = p.speed
+                            p.onSpeed(2f)
+                        }
+                    },
                     onTap = { controls = !controls },
                     onDoubleTap = { offset ->
                         val p = latestPlayer
@@ -381,6 +404,17 @@ private fun VideoArea(
                 Text("10 seconds", fontSize = 12.sp, color = Color.White)
             }
         }
+        if (boosted != null) {
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("2x", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Icon(Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
         AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
                 Icon(
@@ -388,11 +422,27 @@ private fun VideoArea(
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(40.dp).clip(CircleShape)
                         .clickable { if (player.fullscreen) player.onFullscreen(false) else onCollapse() }.padding(6.dp),
                 )
-                Icon(
-                    Icons.Rounded.Settings, "Settings", tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(40.dp).clip(CircleShape)
-                        .clickable(onClick = onSettings).padding(8.dp),
-                )
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // To the music player, for this video from now on. Bright, so it is found.
+                    Row(
+                        Modifier.height(32.dp).clip(CircleShape).background(YouTubeRed)
+                            .clickable { player.onFullscreen(false); WatchMode.toMusicPlayer(videoId) }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Music player", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
+                    Icon(
+                        Icons.Rounded.Settings, "Settings", tint = Color.White,
+                        modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onSettings).padding(8.dp),
+                    )
+                }
                 Row(
                     Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
@@ -407,21 +457,8 @@ private fun VideoArea(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "${clock(player.position.positionMs)} / ${clock(player.durationMs)}",
-                        fontSize = 12.sp, color = Color.White,
-                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                    chapter?.let {
-                        Row(
-                            Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).clickable(onClick = onChapters)
-                                .padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(it.title, fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            Icon(Icons.Rounded.ChevronRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        }
-                    }
+                    TimePill(player.position, player.durationMs)
+                    ChapterPill(chapters, player.position, onChapters)
                 }
                 Icon(
                     if (player.fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
@@ -446,8 +483,10 @@ private fun VideoArea(
                 },
         ) {
             val width = maxWidth
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f)))
-            Box(Modifier.align(Alignment.BottomStart).width(width * fraction).height(3.dp).background(YouTubeRed))
+            Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f))
+                    .drawBehind { drawRect(YouTubeRed, size = size.copy(width = size.width * fraction())) },
+            )
             if (player.durationMs > 0) {
                 chapters.drop(1).forEach { c ->
                     Box(
@@ -458,11 +497,37 @@ private fun VideoArea(
             }
             if (controls || dragFraction != null) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).offset(x = width * fraction - 7.dp, y = 5.dp)
+                    Modifier.align(Alignment.BottomStart)
+                        .offset { IntOffset((width.toPx() * fraction() - 7.dp.toPx()).roundToInt(), 5.dp.roundToPx()) }
                         .size(14.dp).clip(CircleShape).background(YouTubeRed),
                 )
             }
         }
+    }
+}
+
+/** "1:02 / 4:10". Its own scope: the playhead's tick recomposes this alone. */
+@Composable
+private fun TimePill(position: PlaybackPosition, durationMs: Long) {
+    Text(
+        "${clock(position.positionMs)} / ${clock(durationMs)}",
+        fontSize = 12.sp, color = Color.White,
+        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+/** The chapter playing, tapped for the list. Its own scope, as [TimePill]. */
+@Composable
+private fun ChapterPill(chapters: List<WatchChapter>, position: PlaybackPosition, onClick: () -> Unit) {
+    if (chapters.isEmpty()) return
+    val chapter = chapters.lastOrNull { it.startMs <= position.positionMs } ?: return
+    Row(
+        Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(chapter.title, fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Icon(Icons.Rounded.ChevronRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -704,20 +769,45 @@ private fun PanelHeader(title: String, onBack: (() -> Unit)? = null, trailing: S
 /** Playback speed, the one player setting the app can change for a YouTube video. */
 @Composable
 private fun SettingsPanel(player: WatchPlayer, onClose: () -> Unit) {
-    PanelHeader("Playback speed", onClose = onClose)
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) { speed ->
-            val on = speed == player.speed
-            Row(
-                Modifier.fillMaxWidth().clickable { player.onSpeed(speed); onClose() }.padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.width(32.dp)) {
-                    if (on) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-                }
-                Text(if (speed == 1f) "Normal" else "${speed}x".replace(".0x", "x"), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
+    val quality by PlayerPlatform.host.musicVideoQuality.collectAsState()
+    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    PanelHeader("Settings", onClose = onClose)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "quality") { SettingsHeading("Quality", quality.activeHeight?.let { "Playing ${videoQualityLabel(it)}" }) }
+        item(key = "auto") {
+            CheckRow("Auto", quality.held == null) { PlayerPlatform.host.setMusicVideoQuality(null); onClose() }
         }
+        items(quality.heights, key = { "q$it" }) { height ->
+            CheckRow(videoQualityLabel(height), quality.held == height) { PlayerPlatform.host.setMusicVideoQuality(height); onClose() }
+        }
+        if (quality.heights.isEmpty()) {
+            item(key = "none") { Text("Loading qualities…", fontSize = 13.sp, color = dim, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+        }
+        item(key = "speed") { SettingsHeading("Playback speed", "Tip: hold the video for 2x") }
+        items(listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), key = { "s$it" }) { speed ->
+            CheckRow(if (speed == 1f) "Normal" else "${speed}x".replace(".0x", "x"), speed == player.speed) { player.onSpeed(speed); onClose() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsHeading(title: String, note: String?) {
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp)) {
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        note?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)) }
+    }
+}
+
+@Composable
+private fun CheckRow(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(32.dp)) {
+            if (on) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+        }
+        Text(label, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

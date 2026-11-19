@@ -34,6 +34,17 @@ data class FeedPage(
 )
 
 /**
+ * A refreshed feed with the videos not in [shown] first, in YouTube's order,
+ * and the ones already shown after them, shuffled. youtube.com returns much
+ * the same first page every time it is asked, as nothing tells it what this
+ * app already showed; this is what makes a refresh look new.
+ */
+fun freshFirst(videos: List<FeedVideo>, shown: Set<String>): List<FeedVideo> {
+    val (fresh, seen) = videos.partition { it.videoId !in shown }
+    return fresh + seen.shuffled()
+}
+
+/**
  * Reads youtube.com's Home feed out of a browse or continuation response.
  *
  * Tolerant on purpose, since YouTube reshapes this response often: rather than

@@ -363,6 +363,7 @@ import io.musiync.app.data.innertube.YouTubeWatchParser
 import io.musiync.app.ui.screens.WatchActions
 import io.musiync.app.ui.screens.WatchPlayer
 import io.musiync.app.ui.screens.WatchScreen
+import io.musiync.app.ui.screens.WatchMode
 import io.musiync.app.ui.screens.LibraryCardsPage
 import androidx.compose.material.icons.rounded.WatchLater
 import io.musiync.app.ui.screens.LibraryLink
@@ -938,8 +939,6 @@ private fun BitChordApp(
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     // Height of the chip rows under the search bar; see the bar's belowBar.
     var barChipsHeight by remember { mutableStateOf(0.dp) }
-    // The YouTube video whose watch page is open (and the playlist it came from), or null.
-    var watching by remember { mutableStateOf<Pair<String, String?>?>(null) }
     // Every submitted search is a page of its own. From the entry page the
     // entry page is replaced, so one Back leaves search instead of landing
     // on an empty field.
@@ -2536,7 +2535,7 @@ private fun BitChordApp(
         MusicOnlyPlayback.keep(video.videoId)
         playRadio(video.asSong(), QueueSource(video.channel.ifBlank { video.title }, PlaybackSourceType.HOME))
         // And it opens on YouTube's watch page, over everything.
-        watching = video.videoId to null
+        WatchMode.watch(video.videoId)
     }
     val openChannel: (String, String) -> Unit = { id, title -> navigator.push(AppRoute.Channel(id, title)) }
     val channelActions = youtubeChannelActions(
@@ -2556,7 +2555,7 @@ private fun BitChordApp(
         playPlaylistVideo = { video, playlistId ->
             MusicOnlyPlayback.keep(video.videoId)
             playRadio(video.asSong(), QueueSource(video.channel.ifBlank { video.title }, PlaybackSourceType.HOME))
-            watching = video.videoId to playlistId
+            WatchMode.watch(video.videoId, playlistId)
         },
     )
     val watchActions = youtubeWatchActions(channelActions, context) { songs, index, source -> playFrom(songs, index, source) }
@@ -3727,7 +3726,7 @@ private fun BitChordApp(
                                         bottom = listPadding.calculateBottomPadding(),
                                     ),
                                     refreshing = false,
-                                    onRefresh = { viewModel.loadYouTubeFeed() },
+                                    onRefresh = { viewModel.refreshYouTubeFeed() },
                                     pullState = homePull,
                                     onVideoClick = playYouTubeVideo,
                                     onVideoLongPress = { video -> openSongMenu(video.asSong()) },
@@ -5661,9 +5660,7 @@ private fun BitChordApp(
         // ---- YouTube watch page ----
         // Over everything; it follows whatever the player moves on to. The
         // chevron (or Back) leaves it, and the mini player carries on.
-        watching?.let { (seed, playlistId) ->
-            WatchOverlay(seed, playlistId, player, controller, togglePlayPause, watchActions) { watching = null }
-        }
+        WatchHost(player, controller, togglePlayPause, watchActions)
 
         // ---- Diwali greeting ----
         AnimatedVisibility(
@@ -6639,6 +6636,25 @@ private fun youtubeWatchActions(
     },
 )
 
+/**
+ * Tells [WatchMode] which track is playing, so a video keeps the player it was
+ * watched in, and draws the watch page over the app while one is open.
+ */
+@Composable
+private fun WatchHost(
+    player: PlayerState,
+    controller: androidx.media3.session.MediaController?,
+    togglePlayPause: () -> Unit,
+    actions: WatchActions,
+) {
+    val song = player.song
+    SideEffect { WatchMode.follow(song) }
+    val open = WatchMode.watching ?: return
+    // Asked for alongside the audio rather than after it, so the picture is ready when the sound starts.
+    LaunchedEffect(open.first) { MusicVideoEngine.prefetch(open.first) }
+    WatchOverlay(open.first, open.second, player, controller, togglePlayPause, actions)
+}
+
 /** YouTube's watch page over the app, following whatever the player moves on to. */
 @Composable
 private fun WatchOverlay(
@@ -6648,7 +6664,6 @@ private fun WatchOverlay(
     controller: androidx.media3.session.MediaController?,
     togglePlayPause: () -> Unit,
     actions: WatchActions,
-    onCollapse: () -> Unit,
 ) {
     val playing = player.song
     var fullscreen by remember { mutableStateOf(false) }
@@ -6696,6 +6711,6 @@ private fun WatchOverlay(
             },
         ),
         actions = actions,
-        onCollapse = onCollapse,
+        onCollapse = WatchMode::minimize,
     )
 }

@@ -46,6 +46,7 @@ import io.musiync.app.data.innertube.FeedChip
 import io.musiync.app.data.innertube.FeedVideo
 import io.musiync.app.data.innertube.Innertube
 import io.musiync.app.data.innertube.YouTubeFeedParser
+import io.musiync.app.data.innertube.freshFirst
 import io.musiync.app.data.innertube.ChannelPage
 import io.musiync.app.data.innertube.YouTubeChannelParser
 import io.musiync.app.data.innertube.PlaybackTracker
@@ -1699,6 +1700,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val youtubeFeed: StateFlow<YouTubeFeedState> = _youtubeFeed.asStateFlow()
     private var youtubeFeedJob: Job? = null
 
+    /** Videos the YouTube feed has already shown, so a refresh leads with ones not seen yet. */
+    private val shownFeedIds = LinkedHashSet<String>()
+
+    /** Pull to refresh: the same chip again, unseen videos first. */
+    fun refreshYouTubeFeed() {
+        val ready = _youtubeFeed.value as? YouTubeFeedState.Ready
+        loadYouTubeFeed(ready?.chips?.firstOrNull { it.title == ready.selectedChip })
+    }
+
     /**
      * Loads the feed, or [chip]'s feed. Signed out, failing, or parsing to
      * nothing, it goes [YouTubeFeedState.Unavailable] and Home shows the music
@@ -1722,13 +1732,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else Innertube.youtubeContinuation(token),
                 )
             }.getOrNull()
+            var videos = page?.videos.orEmpty()
+            var continuation = page?.continuation
+            val shown = synchronized(shownFeedIds) { shownFeedIds.toSet() }
+            // Mostly the same videos as last time: one more page, so a refresh has something new.
+            if (shown.isNotEmpty() && videos.count { it.videoId !in shown } < videos.size / 2) {
+                continuation?.let { token ->
+                    runCatching { YouTubeFeedParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
+                }?.let { more ->
+                    videos = (videos + more.videos).distinctBy { it.videoId }
+                    continuation = more.continuation
+                }
+            }
+            videos = freshFirst(videos, shown)
+            synchronized(shownFeedIds) {
+                videos.forEach { shownFeedIds += it.videoId }
+                while (shownFeedIds.size > MAX_SHOWN_FEED_IDS) shownFeedIds.remove(shownFeedIds.first())
+            }
             _youtubeFeed.value = when {
-                page != null && page.videos.isNotEmpty() -> YouTubeFeedState.Ready(
-                    videos = page.videos,
+                page != null && videos.isNotEmpty() -> YouTubeFeedState.Ready(
+                    videos = videos,
                     // A chip's feed comes without the chip bar; keep the bar it was picked from.
                     chips = page.chips.ifEmpty { before?.chips.orEmpty() },
                     selectedChip = chip?.title,
-                    continuation = page.continuation,
+                    continuation = continuation,
                 )
                 chip != null && before != null -> before
                 else -> YouTubeFeedState.Unavailable
@@ -1748,6 +1775,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 now.copy(loadingMore = false)
             } else {
                 val seen = now.videos.mapTo(HashSet()) { it.videoId }
+                synchronized(shownFeedIds) { page.videos.forEach { shownFeedIds += it.videoId } }
                 now.copy(
                     videos = now.videos + page.videos.filter { it.videoId !in seen },
                     continuation = page.continuation,
@@ -2714,6 +2742,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val TYPEAHEAD_MAX_RESULTS = 15
 
         const val SEARCH_CACHE_ENTRIES = 100
+        const val MAX_SHOWN_FEED_IDS = 2000
 
         /**
          * How long any one source gets to answer a search.

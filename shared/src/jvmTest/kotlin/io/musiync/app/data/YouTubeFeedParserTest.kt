@@ -100,4 +100,11 @@ class YouTubeFeedParserTest {
         assertTrue(page.chips.isEmpty())
         assertNull(page.continuation)
     }
+
+    @Test fun refreshLeadsWithUnseenVideos() {
+        fun v(id: String) = io.musiync.app.data.innertube.FeedVideo(id, id, "", null, null, null, null, null, false)
+        val out = io.musiync.app.data.innertube.freshFirst(listOf(v("a"), v("b"), v("c"), v("d")), setOf("a", "c"))
+        assertEquals(listOf("b", "d"), out.take(2).map { it.videoId })
+        assertEquals(setOf("a", "c"), out.drop(2).map { it.videoId }.toSet())
+    }
 }

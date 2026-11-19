@@ -45,6 +45,7 @@ import io.musiync.app.ui.rememberIsForeground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -142,6 +143,7 @@ object MusicVideoEngine {
                 noPicture.clear()
                 streams.clear()
                 refused.clear()
+                prefetching.clear()
                 refresh()
             }
         }
@@ -397,6 +399,36 @@ object MusicVideoEngine {
         }?.also { ageGated += videoId }
     }
 
+    /** Streams being resolved ahead of their track, by video, with the height asked. */
+    private val prefetching = HashMap<String, Pair<Int, kotlinx.coroutines.Deferred<InnerTubeXResolver.VideoStream?>>>()
+
+    /**
+     * Starts resolving [videoId]'s picture now, while the audio is still being
+     * resolved, so it is ready when its track starts instead of being asked for
+     * only then. Main thread.
+     */
+    fun prefetch(videoId: String) {
+        if (videoId in noPicture || videoId == loadedId) return
+        val cap = capFor(videoId)
+        if (cachedStream(videoId, cap) != null || prefetching[videoId]?.second?.isActive == true) return
+        prefetching[videoId] = cap to scope.async {
+            try {
+                resolve(videoId, cap)?.also { streams[videoId] = Triple(it, cap, System.currentTimeMillis()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // load() asks again and handles the failure properly.
+                null
+            }
+        }
+    }
+
+    /** A prefetch of [videoId] at [cap] still on its way, taken over by [load]. */
+    private suspend fun prefetched(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
+        val (askedFor, pending) = prefetching.remove(videoId) ?: return null
+        return if (askedFor == cap) pending.await() else null
+    }
+
     private fun load(videoId: String) {
         unload()
         loadedId = videoId
@@ -405,6 +437,7 @@ object MusicVideoEngine {
         loadJob = scope.launch {
             val stream = try {
                 cachedStream(videoId, cap)
+                    ?: prefetched(videoId, cap)
                     ?: resolve(videoId, cap)?.also { streams[videoId] = Triple(it, cap, System.currentTimeMillis()) }
             } catch (e: CancellationException) {
                 throw e

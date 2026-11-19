@@ -1,5 +1,8 @@
 package io.musiync.app.ui.player
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -3770,6 +3773,24 @@ fun NowPlayingScreen(
                                 }
                             }
                             Spacer(Modifier.width(10.dp))
+                            // A video: over to YouTube's watch page, and kept there.
+                            // Red, so it stands out from the glyphs beside it.
+                            if (song.isVideo && song.localUri == null) {
+                                Row(
+                                    Modifier
+                                        .height(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF0033))
+                                        .clickable { io.musiync.app.ui.screens.WatchMode.toWatchPage(song.videoId) }
+                                        .padding(horizontal = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.SmartDisplay, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Text("Video", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                            }
                             // Beside the credits rather than down in the toggle row:
                             // liking is about *this song*, and the row below is about
                             // how the queue plays. Guests get nothing to tap, since

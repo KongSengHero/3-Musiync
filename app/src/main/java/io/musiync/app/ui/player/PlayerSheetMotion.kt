@@ -1,5 +1,6 @@
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.screens.WatchMode
 import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.core.Spring
@@ -168,8 +169,15 @@ class PlayerSheetMotion(
     private fun recentSheetVelocity(): Float =
         if ((System.nanoTime() - sheetSampleNanos) / 1e6f < SHEET_VELOCITY_FRESH_MS) sheetVelocity else 0f
 
+    init {
+        WatchMode.openMusicPlayer = ::open
+        WatchMode.closeMusicPlayer = ::close
+    }
+
     /** A tap on the mini player. */
     fun open() {
+        // A video last watched on the watch page opens there instead.
+        if (!shown() && WatchMode.takeOver()) return
         if (shown()) {
             // Tapped while still on its way down: back up from where it is.
             if (closing && holding) {
@@ -276,6 +284,7 @@ class PlayerSheetMotion(
             // Only upwards starts one, and only from a closed player: a
             // downward drag on the bar has nothing to pull.
             if (delta >= 0f || shown()) return
+            if (WatchMode.takeOver()) return
             settle?.cancel()
             closing = false
             held = travel()
