@@ -9,6 +9,24 @@ import io.musiync.app.ui.components.backdrop.drawBackdrop
 import io.musiync.app.ui.components.backdrop.effects.blur
 import io.musiync.app.ui.components.backdrop.effects.colorControls
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -20,6 +38,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -98,6 +118,8 @@ data class IosMenuColors(
     val separator: Color,
     /** The rounded fill under the row a finger is on. */
     val pressed: Color,
+    /** A row's or tile's own plate on the sheet, as Mochy's grey tiles. */
+    val tile: Color = Color.White.copy(alpha = 0.08f),
 )
 
 private val DarkMenu = IosMenuColors(
@@ -126,6 +148,7 @@ private val LightMenu = IosMenuColors(
     secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.55f),
     separator = Color.Black.copy(alpha = 0.09f),
     pressed = Color.Black.copy(alpha = 0.07f),
+    tile = Color.Black.copy(alpha = 0.05f),
 )
 
 /** The panel colours for the theme in force. */
@@ -172,6 +195,7 @@ fun Modifier.iosMenuPanel(
     rimOverride: Color? = null,
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
+    shape: Shape = IosMenuShape,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -185,18 +209,18 @@ fun Modifier.iosMenuPanel(
     } else {
         colors.fill
     }
-    val shadowed = if (castsShadow) iosMenuShadow() else this
+    val shadowed = if (castsShadow) iosMenuShadow(shape) else this
     val surface = if (hazeFrost) {
         val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
-        shadowed.clip(IosMenuShape).optimizedHazeEffect(state = hazeState, style = style)
+        shadowed.clip(shape).optimizedHazeEffect(state = hazeState, style = style)
     } else if (backdropFrost) {
-        shadowed.menuBackdropFrost(backdrop, IosMenuShape, fill)
+        shadowed.menuBackdropFrost(backdrop, shape, fill)
     } else {
-        shadowed.clip(IosMenuShape).background(fill)
+        shadowed.clip(shape).background(fill)
     }
     return surface
-        .clip(IosMenuShape)
-        .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+        .clip(shape)
+        .border(0.5.dp, rimOverride ?: colors.rim, shape)
 }
 
 /** The shadow the menu panel casts. */
@@ -235,34 +259,25 @@ private const val MENU_BACKDROP_SCALE = 0.25f
 /** The longest a menu waits for its frost's still before growing without it. */
 private const val STILL_WAIT_MS = 150L
 
-/** The break between groups: a hairline inset from the panel's edges, with air either side. */
+/** The break between groups: a little air between the sheet's tiles. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun IosMenuSeparator(colors: IosMenuColors = iosMenuColors()) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(17.dp)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.separator),
-        )
-    }
+    Spacer(Modifier.height(10.dp))
 }
 
 /** The tiles across the top of a menu: the actions reached for most, side by side. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IosMenuQuickActions(content: @Composable RowScope.() -> Unit) {
-    Row(
+    // Mochy's grid: two big tiles a row; an odd one out takes the row's width.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .height(66.dp)
-            .padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        maxItemsInEachRow = 2,
         content = content,
     )
 }
@@ -283,27 +298,25 @@ fun RowScope.IosMenuQuickAction(
     Column(
         modifier = Modifier
             .weight(1f)
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .height(104.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (pressed) colors.pressed else colors.tile)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint ?: color,
-            modifier = Modifier.size(23.dp),
+            modifier = Modifier.size(24.dp),
         )
-        Spacer(Modifier.height(6.dp))
         Text(
             text = label,
             color = color,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -340,9 +353,9 @@ fun IosMenuRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (pressed) colors.pressed else colors.tile)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -355,8 +368,8 @@ fun IosMenuRow(
                     Modifier
                 },
             )
-            .heightIn(min = 44.dp)
-            .padding(start = 12.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
@@ -375,9 +388,9 @@ fun IosMenuRow(
                 text = label,
                 color = foreground.copy(alpha = foreground.alpha * alpha),
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    lineHeight = 21.sp,
-                    letterSpacing = (-0.3).sp,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -494,119 +507,186 @@ fun <T : Any> IosMenuPopover(
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
+    val colors = iosMenuColors()
+    val scrim = Color.Black.copy(alpha = if (dark) 0.40f else 0.20f)
     val insets = WindowInsets.safeDrawing
-    var overlayOffset by remember { mutableStateOf(Offset.Zero) }
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
 
-    Layout(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { overlayOffset = it.positionInWindow() }
-            // Nothing under the menu moves while it is up: a drag that the
-            // rows didn't take would otherwise reach the sheet the player is
-            // in and pull the whole player down. Taps still go through.
-            .containSheetGestures(),
-        content = {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                    .background(scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
-                    ),
-            )
-            // The panel's shadow, cast by a plate of its own behind it: the
-            // panel is drawn into a layer of its own size (see the placement
-            // below), which would cut a shadow of its own off at its edges.
-            // Cast from a plain rounded rect: a shadow that size is a blur
-            // deep enough that the continuous corner can't be told from it,
-            // and the GPU draws a rounded rect's straight off, where a path's
-            // is a mask the size of the panel rasterized on the CPU — again
-            // at each new scale, every frame of the growth.
-            Box(Modifier.iosMenuShadow(IosMenuShadowShape))
-            Box(
-                Modifier
-                    // Taps between rows land on the panel, not the scrim under it.
-                    .pointerInput(Unit) {}
-                    .iosMenuPanel(
-                        translucent = true,
-                        backdrop = backdrop,
-                        hazeState = hazeState,
-                        castsShadow = false,
-                    ),
-                propagateMinConstraints = true,
-            ) {
-                // The rows in a layer of their own. The frost under them is
-                // drawn again on every frame of the growth — it holds the
-                // still in place while the panel scales over it — and drawn
-                // in the same layer, every label and glyph went with it, each
-                // frame at a new scale: rasterized again and uploaded again on
-                // the render thread. Apart, they are drawn once, full size,
-                // and only scaled. On a dark panel that layer is the blend's
-                // own, added onto the frost; on a light one it would wash the
-                // dark labels out, so it stays plain.
-                Column(
-                    Modifier
-                        .then(
-                            if (dark && !plain) {
-                                Modifier.additiveChrome(true)
-                            } else {
-                                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            },
-                        )
-                        .padding(vertical = 8.dp),
-                ) {
-                    content(menuItem)
+    // How far a finger has pulled the sheet down; past a quarter of it, or
+    // flung, it closes, as Mochy's does.
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var sheetHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(open) { if (open) dragPx = 0f }
+    val settle: (Float) -> Unit = { velocity ->
+        if (dragPx > sheetHeight * 0.25f || velocity > 1800f) {
+            onDismiss()
+        } else {
+            scope.launch { animate(dragPx, 0f) { value, _ -> dragPx = value } }
+        }
+    }
+    // The rows scroll first; a pull down once they are at the top moves the sheet.
+    val sheetScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && dragPx > 0f) {
+                    val used = maxOf(available.y, -dragPx)
+                    dragPx += used
+                    return Offset(0f, used)
                 }
+                return Offset.Zero
             }
-        },
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val margin = 14.dp.roundToPx()
-        val top = insets.getTop(this) + 8.dp.roundToPx()
-        val bottom = height - insets.getBottom(this) - 12.dp.roundToPx()
 
-        val scrimPlaceable = measurables[0].measure(Constraints.fixed(width, height))
-        val panelWidth = IosMenuWidth.roundToPx().coerceAtMost(width - margin * 2)
-        val panel = measurables[2].measure(
-            Constraints(minWidth = panelWidth, maxWidth = panelWidth, maxHeight = (bottom - top).coerceAtLeast(0)),
-        )
-        val shadowPlate = measurables[1].measure(Constraints.fixed(panel.width, panel.height))
-        val anchorBounds = menuAnchor?.translate(-overlayOffset)
-        val right = anchorBounds?.right?.roundToInt() ?: (width - margin)
-        val panelX = (right - panel.width)
-            .coerceIn(margin, (width - margin - panel.width).coerceAtLeast(margin))
-        val lowest = (bottom - panel.height).coerceAtLeast(top)
-        val hangsDown = anchorBounds != null && anchorBounds.center.y < height / 2f
-        val panelY = if (hangsDown) anchorBounds.top.roundToInt().coerceIn(top, lowest) else lowest
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    dragPx += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
 
-        val growth: GraphicsLayerScope.() -> Unit = {
-            val p = progress.value
-            alpha = (p * 2.5f).coerceIn(0f, 1f)
-            if (!reduceMotion) {
-                transformOrigin = TransformOrigin(1f, if (hangsDown) 0f else 1f)
-                val scale = lerp(0.3f, 1f, p)
-                scaleX = scale
-                scaleY = scale
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragPx > 0f) {
+                    settle(available.y)
+                    return available
+                }
+                return Velocity.Zero
             }
         }
-        layout(width, height) {
-            scrimPlaceable.place(0, 0)
-            shadowPlate.placeWithLayer(panelX, panelY, layerBlock = growth)
-            panel.placeWithLayer(panelX, panelY) {
-                growth()
-                // Drawn full size into a layer of its own, and only that
-                // picture scaled. Scaled as it was drawn, the panel's
-                // continuous corners — a path, not a rounded rect — were
-                // rasterized again on the CPU for its clips and rim at every
-                // new scale, and uploaded again, frame after frame of the
-                // growth. At one size the masks are made once and kept.
-                compositingStrategy = CompositingStrategy.Offscreen
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Nothing under the menu moves while it is up: a drag the rows
+            // did not take would otherwise reach the sheet the player is in
+            // and pull the whole player down. Taps still go through.
+            .containSheetGestures(),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                .background(scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = open,
+                    onClick = onDismiss,
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(top = with(density) { insets.getTop(this).toDp() } + 48.dp)
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .onSizeChanged { sheetHeight = it.height }
+                .graphicsLayer {
+                    val p = progress.value
+                    if (reduceMotion) {
+                        alpha = p.coerceIn(0f, 1f)
+                        translationY = dragPx
+                    } else {
+                        translationY = (1f - p) * size.height + dragPx
+                    }
+                }
+                // Taps between rows land on the sheet, not the scrim under it.
+                .pointerInput(Unit) {}
+                .iosMenuPanel(
+                    translucent = true,
+                    backdrop = backdrop,
+                    hazeState = hazeState,
+                    shape = MenuSheetShape,
+                )
+                .draggable(
+                    state = rememberDraggableState { delta -> dragPx = (dragPx + delta).coerceAtLeast(0f) },
+                    orientation = Orientation.Vertical,
+                    onDragStopped = { velocity -> settle(velocity) },
+                )
+                .nestedScroll(sheetScroll),
+        ) {
+            // On a dark sheet the rows are the blend's own layer, added onto
+            // the frost; on a light one that would wash the labels out.
+            Column(
+                Modifier
+                    .then(
+                        if (dark && !plain) {
+                            Modifier.additiveChrome(true)
+                        } else {
+                            Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        },
+                    )
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 10.dp, bottom = 8.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.secondaryLabel.copy(alpha = 0.45f)),
+                )
+                content(menuItem)
+            }
+        }
+    }
+}
+
+/** The sheet's silhouette: rounded across the top, flush with the screen's bottom. */
+val MenuSheetShape: Shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp).continuous()
+
+/**
+ * The sheet's head, as Mochy's: the item's picture beside its title and the
+ * line under it. Square for a release, 16:9 for a video, round for a channel.
+ */
+@Composable
+fun MenuSheetHeader(
+    thumbnailUrl: String?,
+    title: String,
+    subtitle: String?,
+    wide: Boolean = false,
+    round: Boolean = false,
+) {
+    val colors = iosMenuColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val shape = if (round) RoundedCornerShape(50) else RoundedCornerShape(12.dp)
+        AsyncImage(
+            model = thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .height(56.dp)
+                .width(if (wide) 100.dp else 56.dp)
+                .clip(shape)
+                .background(colors.tile),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.label,
+                fontSize = 17.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = colors.secondaryLabel,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

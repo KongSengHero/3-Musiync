@@ -172,18 +172,19 @@ fun BrowseActionsMenu(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-            onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
-            onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
-            ActionRow(
-                SfIcons.PlayNext,
-                stringResource(R.string.play_next),
-                onClick = onPlayNext,
+            MenuSheetHeader(
+                thumbnailUrl = target.thumbnailUrl,
+                title = target.title,
+                subtitle = target.subtitle,
+                round = target.type == BrowseType.ARTIST,
             )
-            ActionRow(
-                SfIcons.PlayLast,
-                stringResource(R.string.add_to_queue),
-                onClick = onAddToQueue,
-            )
+            IosMenuQuickActions {
+                onPlay?.let { IosMenuQuickAction(SfIcons.Play, stringResource(R.string.play), onClick = it) }
+                onShuffle?.let { IosMenuQuickAction(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+                IosMenuQuickAction(SfIcons.PlayNext, stringResource(R.string.play_next), onClick = onPlayNext)
+                IosMenuQuickAction(SfIcons.PlayLast, stringResource(R.string.add_to_queue), onClick = onAddToQueue)
+            }
+            IosMenuSeparator()
             onDownloadAll?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that

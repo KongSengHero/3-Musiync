@@ -210,9 +210,14 @@ fun SongActionsMenu(
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
-        if (canRate || shareAction != null) {
+        run {
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
+                IosMenuQuickAction(
+                    icon = SfIcons.Radio,
+                    label = stringResource(R.string.start_radio),
+                    onClick = onStartRadio,
+                )
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
@@ -310,12 +315,6 @@ fun SongActionsMenu(
         // ride in this group rather than one of their own because for a
         // device file they can all be absent, and a group may not be empty.
         if (startsGroup()) IosMenuSeparator()
-        ActionRow(
-            icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
-            accent = palette.accent,
-            onClick = onStartRadio,
-        )
         ActionRow(
             icon = SfIcons.PlayNext,
             label = stringResource(R.string.play_next),
@@ -422,6 +421,12 @@ fun SongActionsMenu(
             if (pickingSleepTimer) {
                 SleepTimerPicker(palette = palette, onBack = { pickingSleepTimer = false })
             } else {
+                MenuSheetHeader(
+                    thumbnailUrl = song.artworkAt(ROW_ART_PX),
+                    title = song.title,
+                    subtitle = song.artist,
+                    wide = song.isVideo,
+                )
                 rows()
             }
         }

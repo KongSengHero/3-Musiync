@@ -760,7 +760,9 @@ private fun BitChordApp(
     /** Holding a row anywhere but the player — the menu without the player's rows. */
     val openSongMenu: (Song) -> Unit = { song ->
         menuFromPlayer = false
-        songMenuOrigin = LongPressOrigin.consume()
+        // A hold opens the same sheet a ⋯ does; the lift is no longer drawn.
+        LongPressOrigin.consume()
+        songMenuOrigin = null
         songMenuAnchor = MenuAnchor.consume()
         songActions = song
     }
@@ -798,7 +800,8 @@ private fun BitChordApp(
     var reorderSaving by remember { mutableStateOf(false) }
     /** An album or playlist: lifted when it was a hold, else hung off the ⋯ that was tapped. */
     val openBrowseMenu: (BrowseTarget) -> Unit = { target ->
-        browseMenuOrigin = LongPressOrigin.consume()
+        LongPressOrigin.consume()
+        browseMenuOrigin = null
         browseMenuAnchor = MenuAnchor.consume()
         browseRenameInSheet = false
         browseActions = target
