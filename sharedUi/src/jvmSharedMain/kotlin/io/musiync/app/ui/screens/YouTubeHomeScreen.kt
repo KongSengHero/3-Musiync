@@ -41,6 +41,8 @@ fun YouTubeHomeScreen(
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
     currentVideoId: String? = null,
+    /** Drawn above the videos, scrolling with them (the Subscriptions tab's channel row). */
+    header: (@Composable () -> Unit)? = null,
 ) {
     LaunchedEffect(listState, videos.size) {
         snapshotFlow {
@@ -50,6 +52,7 @@ fun YouTubeHomeScreen(
     }
     PullToRefresh(refreshing = refreshing, onRefresh = onRefresh, state = pullState, modifier = modifier) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            header?.let { item(key = "header") { it() } }
             if (loading) {
                 videoCardSkeleton(count = 3, keyPrefix = "skeleton:yt-home")
             } else {

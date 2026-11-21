@@ -573,6 +573,7 @@
     <string name="sort_title_descending">按字母顺序（Z 到 A）</string>
     <string name="sort_date_added">添加日期（最新优先）</string>
     <string name="sort_date_modified">修改日期（最新优先）</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">使用所有音频文件夹</string>
     <string name="use_all_audio_folders_subtitle">取消文件夹限制，扫描整个设备上的音乐</string>
     <string name="album">专辑</string>
@@ -1436,7 +1437,7 @@
     <string name="bit_perfect_status_inexact">%1$s · 不精确：此音源不是无损 PCM</string>
     <string name="bit_perfect_status_waiting">正在等待受支持输出上的无损曲目</string>
     <string name="bit_perfect_status_unavailable">此曲目不可用（%1$s）</string>
-    <string name="tab_star">Star</string>
+    <string name="tab_star">Subscriptions</string>
     <string name="coming_soon">Coming soon</string>
     <string name="nav_bar">Navigation bar</string>
     <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>

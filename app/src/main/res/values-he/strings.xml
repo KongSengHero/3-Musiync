@@ -544,6 +544,7 @@
     <string name="sort_title_descending">אלפביתי (ת עד א)</string>
     <string name="sort_date_added">תאריך הוספה (מהחדש לישן)</string>
     <string name="sort_date_modified">תאריך שינוי (מהחדש לישן)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">השתמש בכל תיקיות השמע</string>
     <string name="use_all_audio_folders_subtitle">מבטל את מגבלת התיקייה וסורק מוזיקה בכל המכשיר</string>
     <string name="album">אלבום</string>
@@ -1464,7 +1465,7 @@
     <string name="bit_perfect_status_inexact">%1$s · לא מדויק: המקור הזה אינו PCM ללא אובדן</string>
     <string name="bit_perfect_status_waiting">ממתין לרצועת Lossless ביציאה נתמכת</string>
     <string name="bit_perfect_status_unavailable">לא זמין עבור רצועה זו (%1$s)</string>
-    <string name="tab_star">Star</string>
+    <string name="tab_star">Subscriptions</string>
     <string name="coming_soon">Coming soon</string>
     <string name="nav_bar">Navigation bar</string>
     <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>

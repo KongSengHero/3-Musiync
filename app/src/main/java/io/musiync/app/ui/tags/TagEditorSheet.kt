@@ -1,0 +1,288 @@
+package io.musiync.app.ui.tags
+
+import android.app.Activity
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import io.musiync.app.data.LocalTagEditor
+import io.musiync.app.data.LocalTags
+import io.musiync.app.data.YtMusicRepository
+import io.musiync.app.data.model.SearchFilter
+import io.musiync.app.data.model.SearchResult
+import io.musiync.app.data.model.Song
+import io.musiync.app.data.model.artworkAt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URL
+
+/**
+ * Edits a device file's tags, Musicolet's set plus a YouTube link, and its
+ * embedded cover. "Find online" looks the file up on YouTube Music by its
+ * title (or cleaned file name) and fills the fields from the match picked;
+ * nothing is written until Save.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var tags by remember(song.videoId) { mutableStateOf<LocalTags?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // A cover to embed on save: picked from the device, or a match's artwork.
+    var newArtwork by remember { mutableStateOf<ByteArray?>(null) }
+    var newArtworkUrl by remember { mutableStateOf<String?>(null) }
+    var removeArtwork by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var matches by remember { mutableStateOf<List<Song>?>(null) }
+
+    LaunchedEffect(song.videoId) {
+        LocalTagEditor.read(context, song).fold(
+            onSuccess = { tags = it },
+            onFailure = { error = it.message ?: "Couldn't read this file's tags" },
+        )
+    }
+
+    // The user allowed the write: save again, now that it will go through.
+    var granted by remember { mutableIntStateOf(0) }
+    val access = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) granted++ else saving = false
+    }
+
+    fun save() {
+        val current = tags ?: return
+        saving = true
+        scope.launch {
+            val artwork = newArtwork ?: newArtworkUrl?.let { url ->
+                withContext(Dispatchers.IO) { runCatching { URL(url).openStream().use { it.readBytes() } }.getOrNull() }
+            }
+            when (val outcome = LocalTagEditor.write(context, song, current, artwork, removeArtwork)) {
+                LocalTagEditor.Outcome.Saved -> {
+                    Toast.makeText(context, "Tags saved", Toast.LENGTH_SHORT).show()
+                    onSaved()
+                    onDismiss()
+                }
+                is LocalTagEditor.Outcome.NeedsAccess -> {
+                    access.launch(IntentSenderRequest.Builder(outcome.request).build())
+                    return@launch
+                }
+                is LocalTagEditor.Outcome.Failed -> Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+            }
+            saving = false
+        }
+    }
+    LaunchedEffect(granted) { if (granted > 0) save() }
+
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            newArtwork = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            newArtworkUrl = null
+            removeArtwork = false
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Edit tags", style = MaterialTheme.typography.titleLarge)
+            Text(
+                song.localPath?.substringAfterLast('/') ?: song.title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val current = tags
+            when {
+                error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                current == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                else -> {
+                    // ---- cover ----
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        val coverModifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        val bytes = newArtwork ?: current.artwork.takeUnless { removeArtwork }
+                        val bitmap = remember(bytes) { bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+                        when {
+                            newArtworkUrl != null -> AsyncImage(newArtworkUrl, null, contentScale = ContentScale.Crop, modifier = coverModifier)
+                            bitmap != null -> Image(bitmap, null, contentScale = ContentScale.Crop, modifier = coverModifier)
+                            !removeArtwork && song.thumbnailUrl != null -> AsyncImage(song.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = coverModifier)
+                            else -> Box(coverModifier)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(onClick = { pickCover.launch("image/*") }) { Text("Choose cover") }
+                            TextButton(onClick = { newArtwork = null; newArtworkUrl = null; removeArtwork = true }) { Text("Remove cover") }
+                        }
+                    }
+                    // ---- find online ----
+                    Button(
+                        onClick = {
+                            searching = true
+                            matches = null
+                            scope.launch {
+                                val query = LocalTagEditor.searchQuery(current.title.ifBlank { song.title }, current.artist)
+                                matches = YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull().orEmpty()
+                                    .mapNotNull { r -> (r as? SearchResult.Track)?.song ?: (r as? SearchResult.TopTrack)?.song }
+                                    .take(6)
+                                searching = false
+                            }
+                        },
+                        enabled = !searching,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (searching) "Searching…" else "Find tags online") }
+                    matches?.let { found ->
+                        if (found.isEmpty()) Text("No match found. Try fixing the title first.", style = MaterialTheme.typography.bodySmall)
+                        else Text("Pick the right one, check the fields, then Save:", style = MaterialTheme.typography.bodySmall)
+                        found.forEach { match ->
+                            MatchRow(match) {
+                                tags = current.copy(
+                                    title = match.title,
+                                    artist = match.artist,
+                                    album = match.albumName ?: current.album,
+                                    albumArtist = current.albumArtist.ifBlank { match.artist },
+                                    youtubeUrl = "https://music.youtube.com/watch?v=${match.videoId}",
+                                )
+                                match.thumbnailUrl.artworkAt(1200)?.let { newArtworkUrl = it; newArtwork = null; removeArtwork = false }
+                                matches = null
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                    // ---- fields ----
+                    TagField("Title", current.title) { tags = current.copy(title = it) }
+                    TagField("Artist", current.artist) { tags = current.copy(artist = it) }
+                    TagField("Album", current.album) { tags = current.copy(album = it) }
+                    TagField("Album artist", current.albumArtist) { tags = current.copy(albumArtist = it) }
+                    TagField("Composer", current.composer) { tags = current.copy(composer = it) }
+                    TagField("Genre", current.genre) { tags = current.copy(genre = it) }
+                    TagField("Lyricist", current.lyricist) { tags = current.copy(lyricist = it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TagField("Track no.", current.track, number = true, modifier = Modifier.weight(1f)) { tags = current.copy(track = it) }
+                        TagField("Disc no.", current.disc, number = true, modifier = Modifier.weight(1f)) { tags = current.copy(disc = it) }
+                        TagField("Year", current.year, number = true, modifier = Modifier.weight(1f)) { tags = current.copy(year = it) }
+                    }
+                    TagField("Comment", current.comment, singleLine = false) { tags = current.copy(comment = it) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TagField("YouTube link", current.youtubeUrl, modifier = Modifier.weight(1f)) { tags = current.copy(youtubeUrl = it) }
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(current.youtubeUrl))
+                                Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = current.youtubeUrl.isNotBlank(),
+                        ) { Icon(Icons.Rounded.ContentCopy, "Copy link") }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Button(onClick = ::save, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (saving) "Saving…" else "Save to file")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchRow(song: Song, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onPick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            song.thumbnailUrl, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(song.artist, song.albumName, song.durationText).joinToString(" • "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TagField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    number: Boolean = false,
+    singleLine: Boolean = true,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = singleLine,
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+        modifier = modifier,
+    )
+}

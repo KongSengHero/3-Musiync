@@ -88,3 +88,10 @@
 -dontwarn org.conscrypt.**
 -dontwarn com.android.org.conscrypt.**
 -dontwarn io.github.muntashirakon.adb.**
+
+# jaudiotagger builds ID3 frame bodies by class name (Class.forName), and its
+# desktop image code references AWT/ImageIO, which Android lacks and never calls.
+-keep class org.jaudiotagger.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn javax.swing.**

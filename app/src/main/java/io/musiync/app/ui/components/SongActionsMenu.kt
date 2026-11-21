@@ -127,6 +127,8 @@ fun SongActionsMenu(
      * passes one only while the cache actually holds some of it.
      */
     onRemoveFromCache: (() -> Unit)? = null,
+    /** Opens the tag editor for a device file. Null hides the row. */
+    onEditTags: (() -> Unit)? = null,
     /**
      * Removes this track from the account's listening history. Null hides the
      * row — the History screen passes one only when the menu is opened there.
@@ -337,6 +339,9 @@ fun SongActionsMenu(
             )
         }
         WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
+        onEditTags?.let {
+            ActionRow(icon = SfIcons.Pencil, label = "Edit tags", accent = palette.accent, onClick = it)
+        }
         onRemoveFromHistory?.let {
             ActionRow(
                 icon = SfIcons.History,

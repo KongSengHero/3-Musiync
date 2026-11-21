@@ -307,6 +307,9 @@ dependencies {
     // The scheduled check behind "Keep playlists updated"; see PlaylistSync.
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.core:core-ktx:1.15.0")
+    // Reads and writes a local file's own tags and embedded cover (ID3, MP4,
+    // Vorbis/FLAC), so edits show in every player, not just this one.
+    implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 

@@ -572,6 +572,7 @@
     <string name="sort_title_descending">按字母順序（Z 到 A）</string>
     <string name="sort_date_added">新增日期（最新優先）</string>
     <string name="sort_date_modified">修改日期（最新優先）</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">使用所有音訊資料夾</string>
     <string name="use_all_audio_folders_subtitle">取消資料夾限制，掃描整個裝置上的音樂</string>
     <string name="album">專輯</string>
@@ -1436,7 +1437,7 @@
     <string name="download_addon_not_allowed">%1$s 不允許下載，因此你的歌曲將從其他來源儲存。</string>
     <string name="download_addon_needs_lossless_output">%1$s 僅在連接有線、USB 或 LDAC 等級耳機時提供音樂。在連接此類耳機前，下載會略過它，因此你的歌曲將從其他來源儲存。</string>
     <string name="source_downloads_on">允許下載</string>
-    <string name="tab_star">Star</string>
+    <string name="tab_star">Subscriptions</string>
     <string name="coming_soon">Coming soon</string>
     <string name="nav_bar">Navigation bar</string>
     <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>

@@ -617,6 +617,7 @@
     <string name="sort_date_added_oldest">Ngày thêm vào (cũ nhất trước)</string>
     <string name="sort_date_added_toggle">Ngày thêm vào</string>
     <string name="sort_date_modified">Ngày sửa đổi (mới nhất trước)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="sort_default">Thứ tự mặc định</string>
     <string name="sort_library">Sắp xếp</string>
     <string name="sort_songs">Sắp xếp bài hát</string>
@@ -1376,7 +1377,7 @@
     <string name="bit_perfect_status_inexact">%1$s · không chính xác: nguồn này không phải PCM lossless</string>
     <string name="bit_perfect_status_waiting">Đang chờ bản nhạc lossless trên đầu ra được hỗ trợ</string>
     <string name="bit_perfect_status_unavailable">Không khả dụng cho bản nhạc này (%1$s)</string>
-    <string name="tab_star">Star</string>
+    <string name="tab_star">Subscriptions</string>
     <string name="coming_soon">Coming soon</string>
     <string name="nav_bar">Navigation bar</string>
     <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>

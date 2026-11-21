@@ -107,4 +107,16 @@ class YouTubeFeedParserTest {
         assertEquals(listOf("b", "d"), out.take(2).map { it.videoId })
         assertEquals(setOf("a", "c"), out.drop(2).map { it.videoId }.toSet())
     }
+
+    @Test fun readsSubscribedChannelsOnce() {
+        val channels = YouTubeFeedParser.parseChannels(Json.parseToJsonElement("""{"items":[
+            {"channelRenderer":{"channelId":"UC1","title":{"simpleText":"One"},"thumbnail":{"thumbnails":[{"url":"//a/s","width":88},{"url":"//a/l","width":176}]}}},
+            {"channelRenderer":{"channelId":"UC1","title":{"simpleText":"One"}}},
+            {"channelRenderer":{"title":{"simpleText":"No id"}}},
+            {"gridChannelRenderer":{"channelId":"UC2","title":{"runs":[{"text":"Two"}]}}}
+        ]}"""))
+        assertEquals(listOf("UC1", "UC2"), channels.map { it.channelId })
+        assertEquals("https://a/l", channels.first().avatarUrl)
+        assertEquals("Two", channels[1].title)
+    }
 }

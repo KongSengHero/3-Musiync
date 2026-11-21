@@ -23,6 +23,9 @@ data class FeedVideo(
     val isMusic: Boolean = false,
 )
 
+/** A channel the account is subscribed to, from youtube.com's channel list. */
+data class FeedChannel(val channelId: String, val title: String, val avatarUrl: String?)
+
 /** A topic chip above the feed; [token] loads that topic's feed, null for the one showing. */
 data class FeedChip(val title: String, val token: String?, val selected: Boolean)
 
@@ -169,6 +172,14 @@ object YouTubeFeedParser {
             isLive = false,
         )
     }
+
+    /** The channels in a `FEchannels` (subscriptions list) response, once each, in its order. */
+    fun parseChannels(response: JsonElement): List<FeedChannel> =
+        (findAll(response, "channelRenderer") + findAll(response, "gridChannelRenderer")).mapNotNull { o ->
+            val id = o.str("channelId") ?: return@mapNotNull null
+            val title = text(o["title"]) ?: return@mapNotNull null
+            FeedChannel(id, title, largestThumb(o["thumbnail"]))
+        }.distinctBy { it.channelId }
 
     private fun chip(o: JsonObject): FeedChip? {
         val title = text(o["text"]) ?: return null

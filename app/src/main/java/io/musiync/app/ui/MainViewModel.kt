@@ -1763,6 +1763,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _subscriptionsFeed = MutableStateFlow<YouTubeFeedState>(YouTubeFeedState.Loading)
+
+    /** The Subscriptions tab: new videos from subscribed channels, newest first, as youtube.com lists them. */
+    val subscriptionsFeed: StateFlow<YouTubeFeedState> = _subscriptionsFeed.asStateFlow()
+    private val _subscribedChannels = MutableStateFlow<List<io.musiync.app.data.innertube.FeedChannel>>(emptyList())
+    val subscribedChannels: StateFlow<List<io.musiync.app.data.innertube.FeedChannel>> = _subscribedChannels.asStateFlow()
+    private var subscriptionsJob: Job? = null
+
+    fun loadSubscriptions() {
+        if (!_signedIn.value) {
+            _subscriptionsFeed.value = YouTubeFeedState.Unavailable
+            return
+        }
+        subscriptionsJob?.cancel()
+        if (_subscriptionsFeed.value !is YouTubeFeedState.Ready) _subscriptionsFeed.value = YouTubeFeedState.Loading
+        subscriptionsJob = viewModelScope.launch(Dispatchers.IO) {
+            launch {
+                runCatching { YouTubeFeedParser.parseChannels(Innertube.youtubeBrowse("FEchannels")) }
+                    .getOrNull()?.takeIf { it.isNotEmpty() }?.let { _subscribedChannels.value = it }
+            }
+            val page = runCatching { YouTubeFeedParser.parse(Innertube.youtubeBrowse("FEsubscriptions")) }.getOrNull()
+            _subscriptionsFeed.value = when {
+                page != null && page.videos.isNotEmpty() ->
+                    YouTubeFeedState.Ready(page.videos, emptyList(), null, page.continuation)
+                // A failed refresh keeps what was showing.
+                _subscriptionsFeed.value is YouTubeFeedState.Ready -> _subscriptionsFeed.value
+                else -> YouTubeFeedState.Unavailable
+            }
+        }
+    }
+
+    fun loadMoreSubscriptions() {
+        val ready = _subscriptionsFeed.value as? YouTubeFeedState.Ready ?: return
+        val token = ready.continuation ?: return
+        if (ready.loadingMore) return
+        _subscriptionsFeed.value = ready.copy(loadingMore = true)
+        subscriptionsJob = viewModelScope.launch(Dispatchers.IO) {
+            val page = runCatching { YouTubeFeedParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
+            val now = _subscriptionsFeed.value as? YouTubeFeedState.Ready ?: return@launch
+            val seen = now.videos.mapTo(HashSet()) { it.videoId }
+            _subscriptionsFeed.value = if (page == null) now.copy(loadingMore = false) else now.copy(
+                videos = now.videos + page.videos.filter { it.videoId !in seen },
+                continuation = page.continuation?.takeIf { it != token },
+                loadingMore = false,
+            )
+        }
+    }
+
     fun loadMoreYouTubeFeed() {
         val ready = _youtubeFeed.value as? YouTubeFeedState.Ready ?: return
         val token = ready.continuation ?: return
