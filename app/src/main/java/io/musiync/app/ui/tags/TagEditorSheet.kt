@@ -67,6 +67,7 @@ import io.musiync.app.data.model.SearchFilter
 import io.musiync.app.data.model.SearchResult
 import io.musiync.app.data.model.Song
 import io.musiync.app.data.model.artworkAt
+import io.musiync.app.download.LyricsTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,6 +94,20 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var matches by remember { mutableStateOf<List<Song>?>(null) }
+    var linking by remember { mutableStateOf(false) }
+    var findingLyrics by remember { mutableStateOf(false) }
+
+    /** Fills the fields from a picked match, or from the track a pasted link names. */
+    fun fillFrom(match: Song, current: LocalTags) {
+        tags = current.copy(
+            title = match.title,
+            artist = match.artist,
+            album = match.albumName ?: current.album,
+            albumArtist = current.albumArtist.ifBlank { match.artist },
+            youtubeUrl = "https://music.youtube.com/watch?v=${match.videoId}",
+        )
+        match.thumbnailUrl.artworkAt(1200)?.let { newArtworkUrl = it; newArtwork = null; removeArtwork = false }
+    }
 
     LaunchedEffect(song.videoId) {
         LocalTagEditor.read(context, song).fold(
@@ -197,14 +212,7 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                         else Text("Pick the right one, check the fields, then Save:", style = MaterialTheme.typography.bodySmall)
                         found.forEach { match ->
                             MatchRow(match) {
-                                tags = current.copy(
-                                    title = match.title,
-                                    artist = match.artist,
-                                    album = match.albumName ?: current.album,
-                                    albumArtist = current.albumArtist.ifBlank { match.artist },
-                                    youtubeUrl = "https://music.youtube.com/watch?v=${match.videoId}",
-                                )
-                                match.thumbnailUrl.artworkAt(1200)?.let { newArtworkUrl = it; newArtwork = null; removeArtwork = false }
+                                fillFrom(match, current)
                                 matches = null
                             }
                         }
@@ -233,6 +241,59 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                             },
                             enabled = current.youtubeUrl.isNotBlank(),
                         ) { Icon(Icons.Rounded.ContentCopy, "Copy link") }
+                    }
+                    // A link pasted in: that exact track's title, artist, album and cover.
+                    OutlinedButton(
+                        onClick = {
+                            val id = LocalTagEditor.videoIdOf(current.youtubeUrl)
+                            if (id == null) {
+                                Toast.makeText(context, "Paste a YouTube or YouTube Music link first", Toast.LENGTH_SHORT).show()
+                                return@OutlinedButton
+                            }
+                            linking = true
+                            scope.launch {
+                                YtMusicRepository.trackLinks(id).fold(
+                                    onSuccess = { fillFrom(it, tags ?: current) },
+                                    onFailure = { Toast.makeText(context, "Couldn't read that link", Toast.LENGTH_SHORT).show() },
+                                )
+                                linking = false
+                            }
+                        },
+                        enabled = !linking && current.youtubeUrl.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (linking) "Reading link…" else "Fill tags from this link") }
+                    // Shown as found, so it can be checked or edited; nothing replaces the file's own until Save.
+                    TagField("Lyrics (plain or LRC)", current.lyrics, singleLine = false) { tags = current.copy(lyrics = it) }
+                    OutlinedButton(
+                        onClick = {
+                            findingLyrics = true
+                            scope.launch {
+                                val now = tags ?: current
+                                val lookup = song.copy(
+                                    videoId = LocalTagEditor.videoIdOf(now.youtubeUrl) ?: song.videoId,
+                                    title = now.title.ifBlank { song.title },
+                                    artist = now.artist.ifBlank { song.artist },
+                                    albumName = now.album.ifBlank { null },
+                                )
+                                val found = LyricsTag.forTrack(lookup)
+                                if (found == null) {
+                                    Toast.makeText(context, "No lyrics found (check that lyrics sources are on in Settings)", Toast.LENGTH_LONG).show()
+                                } else {
+                                    tags = (tags ?: now).copy(lyrics = found.plain)
+                                }
+                                findingLyrics = false
+                            }
+                        },
+                        enabled = !findingLyrics,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            when {
+                                findingLyrics -> "Finding lyrics…"
+                                current.lyrics.isBlank() -> "Find lyrics"
+                                else -> "Find lyrics again (replaces the box above)"
+                            },
+                        )
                     }
                     Spacer(Modifier.height(4.dp))
                     Button(onClick = ::save, enabled = !saving, modifier = Modifier.fillMaxWidth()) {

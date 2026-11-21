@@ -72,6 +72,24 @@ class EmbeddedLyricsTest {
         assertEquals(lrc, EmbeddedLyrics.fromBytes(tagged))
     }
 
+    @Test
+    fun `a track number goes in beside the lyrics without breaking them`() {
+        val m4a = Mp4Tagger.tag(minimalMp4(), "t", "a", null, lrc, null, coverIsPng = false, trackNumber = 3)
+        assertEquals(lrc, EmbeddedLyrics.fromBytes(m4a))
+        val trkn = String(m4a, Charsets.ISO_8859_1).indexOf("trkn")
+        assert(trkn > 0)
+        // box size(4) + "trkn"(4) + data box header(8) + type/locale(8) + 2 pad bytes, then the number.
+        assertEquals(3, m4a[trkn + 4 + 8 + 8 + 3].toInt())
+
+        val flac = FlacTagger.tag(minimalFlac(), "t", "a", null, lrc, null, "image/jpeg", trackNumber = 3)
+        assertEquals(lrc, EmbeddedLyrics.fromBytes(flac))
+        assert("TRACKNUMBER=3" in String(flac, Charsets.UTF_8))
+
+        val webm = WebmTagger.tag(minimalWebm(), "t", "a", null, lrc, null, "image/jpeg", trackNumber = 3)
+        assertEquals(lrc, EmbeddedLyrics.fromBytes(webm))
+        assert("PART_NUMBER" in String(webm, Charsets.UTF_8))
+    }
+
     /**
      * A cover is a `data` box too, and it sits in the same `ilst` as the lyrics.
      * Reading the first one that turns up rather than the lyrics' own would

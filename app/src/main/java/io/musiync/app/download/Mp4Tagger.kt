@@ -54,6 +54,8 @@ object Mp4Tagger {
         coverIsPng: Boolean,
         /** The A2 form, kept beside [lyrics] rather than instead of it — see [freeformItem]. */
         wordLyrics: String? = null,
+        /** Position to write as the track number; null leaves it out. */
+        trackNumber: Int? = null,
     ): ByteArray {
         val items = mutableListOf<ByteArray>()
         // © is iTunes's own "copyright" prefix for the four text atoms
@@ -61,6 +63,10 @@ object Mp4Tagger {
         if (title.isNotBlank()) items += textItem("©nam", title)
         if (artist.isNotBlank()) items += textItem("©ART", artist)
         if (!album.isNullOrBlank()) items += textItem("©alb", album)
+        // `trkn`: implicit-type data, 2 pad bytes, track, total (0 = unknown), 2 pad bytes.
+        trackNumber?.takeIf { it in 1..65535 }?.let { n ->
+            items += box("trkn", dataAtom(0, byteArrayOf(0, 0, (n shr 8).toByte(), n.toByte(), 0, 0, 0, 0)))
+        }
         // `©lyr` is a UTF-8 text atom like the three above, with no length limit
         // and no objection to newlines, so LRC goes in as-is. There is a
         // separate `Sync Lyrics`/`sylt`-style representation in some tools;

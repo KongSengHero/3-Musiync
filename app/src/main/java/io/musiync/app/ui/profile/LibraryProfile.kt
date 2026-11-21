@@ -134,9 +134,12 @@ private fun joinedText(profile: LibraryProfile): String {
 internal fun LibraryProfileHeader(
     profile: LibraryProfile,
     account: Account?,
+    /** Opens the listening summary, once the card's barcode has been scratched and read. */
+    onRecap: () -> Unit,
     onViewStats: () -> Unit,
 ) {
     val morph = profile.morph
+    var scratching by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(profile) { profile.load() }
 
@@ -192,11 +195,11 @@ internal fun LibraryProfileHeader(
                     .onPlaced { morph.cardSlot = it }
                     .pointerInputTilt(
                         onTilt = { tiltTarget = it },
-                        // Pulled down, as in Mochy: the card opens the profile page.
+                        // Pulled down, as in Mochy: the card turns over onto its scratch-off back.
                         onPullDown = {
-                            if (!morph.holdsPage) {
+                            if (!morph.holdsPage && !scratching) {
                                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                morph.open()
+                                scratching = true
                             }
                         },
                     )
@@ -234,6 +237,17 @@ internal fun LibraryProfileHeader(
                     pressed = { cardPressed },
                 )
             }
+        }
+        if (scratching) {
+            ScratchRecapDialog(
+                username = account?.name.orEmpty(),
+                cardNumber = cardNumberOf(account),
+                // Any listening at all to sum up reads as a valid card.
+                hasRecap = (profile.totals?.firstOrNull()?.playTimeMs ?: 0L) > 0L,
+                time = { sway },
+                onRecap = onRecap,
+                onDismiss = { scratching = false },
+            )
         }
         Spacer(Modifier.height(12.dp))
         ListeningTimeCard(profile.totals?.firstOrNull()?.playTimeMs ?: 0L, onViewStats)

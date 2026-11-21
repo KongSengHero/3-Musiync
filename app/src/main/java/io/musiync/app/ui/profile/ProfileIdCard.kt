@@ -207,7 +207,7 @@ private const val MarqueePeriodNanos = 5_200_000_000f
 
 /** Vertical text rotated a quarter turn and sliding downward forever, drawn not recomposed. */
 @Composable
-private fun MarqueeStrip(
+internal fun MarqueeStrip(
     text: String,
     color: Color,
     background: Color,

@@ -37,6 +37,8 @@ data class LocalTags(
     val comment: String = "",
     /** Where the recording is on YouTube, to find it again. */
     val youtubeUrl: String = "",
+    /** Plain or LRC (timed) lyrics, in the file's own lyrics field. */
+    val lyrics: String = "",
     /** The cover embedded in the file, if any. */
     val artwork: ByteArray? = null,
 )
@@ -93,6 +95,7 @@ object LocalTagEditor {
                         year = tag.getFirst(FieldKey.YEAR),
                         comment = tag.getFirst(FieldKey.COMMENT),
                         youtubeUrl = tag.getFirst(FieldKey.URL_OFFICIAL_RELEASE_SITE),
+                        lyrics = runCatching { tag.getFirst(FieldKey.LYRICS) }.getOrDefault(""),
                         artwork = runCatching { tag.firstArtwork?.binaryData }.getOrNull(),
                     )
                 }
@@ -135,6 +138,7 @@ object LocalTagEditor {
             tag.put(FieldKey.YEAR, tags.year)
             tag.put(FieldKey.COMMENT, tags.comment)
             tag.put(FieldKey.URL_OFFICIAL_RELEASE_SITE, tags.youtubeUrl)
+            tag.put(FieldKey.LYRICS, tags.lyrics)
             if (removeArtwork) runCatching { tag.deleteArtworkField() }
             if (artwork != null) {
                 runCatching { tag.deleteArtworkField() }
@@ -196,6 +200,13 @@ object LocalTagEditor {
 
     private fun extensionOf(song: Song): String =
         (song.localPath ?: song.localUri).orEmpty().substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+    /** The 11-character video id in a YouTube or YouTube Music link (or a bare id), else null. */
+    fun videoIdOf(link: String): String? {
+        val text = link.trim()
+        if (Regex("[A-Za-z0-9_-]{11}").matches(text)) return text
+        return Regex("""(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})""").find(text)?.groupValues?.get(1)
+    }
 
     /**
      * What to search for a file with: its title, unless that is just the file

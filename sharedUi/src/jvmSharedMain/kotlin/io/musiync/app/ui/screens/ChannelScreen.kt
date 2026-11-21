@@ -44,6 +44,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,6 +110,9 @@ private class TabState(
     val loadingMore: Boolean = false,
 )
 
+/** The channel's tabs while they are pinned, for the app to hold up in its own (glass) top bar. */
+class ChannelTabsBar(val titles: List<String>, val selected: Int, val onSelect: (Int) -> Unit)
+
 /**
  * A YouTube channel the way the YouTube app lays it out: the banner, the
  * avatar beside the name and its numbers, the description and links, the
@@ -119,6 +124,11 @@ fun ChannelScreen(
     actions: ChannelActions,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    /**
+     * Given, the pinned tabs are handed here (null once they unpin) instead of
+     * being drawn over the page, so the app can show them in its top bar.
+     */
+    onPinnedTabs: ((ChannelTabsBar?) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -198,6 +208,15 @@ fun ChannelScreen(
         if (tabStates[index]?.failed != false) loadTab(index)
         if (tabsPinned) scope.launch { listState.scrollToItem(1) }
     }
+    if (onPinnedTabs != null) {
+        val latestSelect by rememberUpdatedState(selectTab)
+        val latestReport by rememberUpdatedState(onPinnedTabs)
+        val titles = tabs.map { it.title }
+        LaunchedEffect(tabsPinned, titles, selected) {
+            latestReport(if (tabsPinned && titles.isNotEmpty()) ChannelTabsBar(titles, selected) { latestSelect(it) } else null)
+        }
+        DisposableEffect(Unit) { onDispose { latestReport(null) } }
+    }
     Box(modifier.fillMaxSize()) {
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
         val head = header
@@ -238,8 +257,8 @@ fun ChannelScreen(
             )
         }
     }
-    if (tabsPinned && tabs.isNotEmpty()) {
-        Box(Modifier.padding(top = contentPadding.calculateTopPadding())) {
+    if (tabsPinned && tabs.isNotEmpty() && onPinnedTabs == null) {
+        Box(Modifier.padding(top = contentPadding.calculateTopPadding()).background(MaterialTheme.colorScheme.background)) {
             TabsRow(tabs, selected, selectTab)
         }
     }
@@ -450,35 +469,13 @@ private fun SubscribePill(subscribed: Boolean, wide: Boolean, onClick: () -> Uni
 
 @Composable
 private fun TabsRow(tabs: List<ChannelTab>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = PAGE_GUTTER)
-            .padding(top = 16.dp),
-    ) {
-        tabs.forEachIndexed { index, tab ->
-            val on = index == selected
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onSelect(index) },
-            ) {
-                Text(
-                    tab.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(vertical = 10.dp),
-                )
-                Box(
-                    Modifier.height(2.dp).width(48.dp).clip(CircleShape)
-                        .background(if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent),
-                )
-            }
-        }
-    }
+    // The same pill control as Home's topics, so it can turn to glass in the top bar when pinned.
+    io.musiync.app.ui.components.PillSegmentedControl(
+        options = tabs.map { it.title },
+        selectedIndex = selected,
+        onSelect = onSelect,
+        modifier = Modifier.padding(horizontal = PAGE_GUTTER).padding(top = 16.dp, bottom = 4.dp),
+    )
 }
 
 @Composable

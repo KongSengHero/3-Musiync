@@ -998,6 +998,8 @@ private fun BitChordApp(
             }
         }.getOrDefault(emptyList())
     }
+    // A channel page's tabs, once scrolled up to the bar, ride in it as glass (see belowBar).
+    var channelTabsBar by remember { mutableStateOf<io.musiync.app.ui.screens.ChannelTabsBar?>(null) }
     // Home's topics ride in the bar (see belowBar) while YouTube's feed is the page.
     val homeChipsShown = route == null && detail == null && selectedTab == TAB_HOME && homeChips.isNotEmpty()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
@@ -1145,53 +1147,10 @@ private fun BitChordApp(
     val downloadIdFor: (String?) -> String? = { id ->
         id?.let { Downloads.recordIdOf(it) ?: it }?.takeIf { it in savedCollections }
     }
-    LaunchedEffect(savedDownloads, savedCollections, topDetail?.browseId) {
-        val openPage = topDetail ?: return@LaunchedEffect
-        val open = openPage.browseId
-        // A downloaded playlist's page is a snapshot of the same folder and goes
-        // stale for the same reasons — and it is the one page a delete can empty
-        // out entirely, which is worth saying rather than leaving rows behind
-        // that play nothing.
-        // An album or artist out of one of those folders goes stale with it.
-        val folder = LocalGroups.folderOf(open) ?: open
-        if (openPage.songs !is UiState.Loading &&
-            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
-                io.musiync.app.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
-        ) {
-            viewModel.reloadLocalDetail(open)
-        }
-    }
-    // An offline playlist's page is the store's, and follows it: a track
-    // removed from its menu, or a like from the player, leaves no stale row.
-    // Apart from the effect above so a like never re-lists the Downloads folder.
-    LaunchedEffect(topDetail?.browseId, offlinePlaylists) {
-        val openPage = topDetail ?: return@LaunchedEffect
-        if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
-            viewModel.reloadLocalDetail(openPage.browseId)
-        }
-    }
-    LaunchedEffect(tagsSaved) {
-        if (tagsSaved == 0) return@LaunchedEffect
-        // The media scanner re-reads the file on its own time.
-        delay(1_500)
-        topDetail?.browseId?.let(viewModel::reloadLocalDetail)
-    }
-    LaunchedEffect(localMusicFolderUri, filterNonMusicAudio) {
-        val open = topDetail?.browseId
-        if (open == "local:all" || LocalGroups.folderOf(open) == "local:all") {
-            viewModel.reloadLocalDetail(open!!)
-        }
-    }
-    LaunchedEffect(webdavUrl) {
-        if (topDetail?.browseId == io.musiync.app.data.webdav.WebDavConfig.BROWSE_ID) {
-            viewModel.reloadLocalDetail(io.musiync.app.data.webdav.WebDavConfig.BROWSE_ID)
-        }
-    }
-    LaunchedEffect(smbHost) {
-        if (topDetail?.browseId == io.musiync.app.data.smb.SmbConfig.BROWSE_ID) {
-            viewModel.reloadLocalDetail(io.musiync.app.data.smb.SmbConfig.BROWSE_ID)
-        }
-    }
+    LocalPageReloads(
+        topDetail, viewModel, savedDownloads, savedCollections, offlinePlaylists, tagsSaved,
+        localMusicFolderUri, filterNonMusicAudio, webdavUrl, smbHost,
+    )
     val controller = rememberMediaController()
     val player = rememberPlayerState(controller)
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
@@ -2400,14 +2359,19 @@ private fun BitChordApp(
         // because the failure is silent and permanent — the file is written
         // without a cover, and re-downloading adopts the untagged copy rather
         // than replacing it.
+        // A whole album or playlist also numbers its tracks by their place in it,
+        // written into each file, so any player sorting by track number keeps the
+        // release's order however the downloads happen to finish.
         val songs = requested
-            .filter { it.videoId !in saved }
-            .map { song ->
+            .withIndex()
+            .filter { it.value.videoId !in saved }
+            .map { (index, song) ->
                 val cover = from?.thumbnailUrl
-                if (song.thumbnailUrl.isNullOrBlank() && !cover.isNullOrBlank()) {
-                    song.copy(thumbnailUrl = cover)
+                val numbered = if (from != null && song.trackNumber == null) song.copy(trackNumber = index + 1) else song
+                if (numbered.thumbnailUrl.isNullOrBlank() && !cover.isNullOrBlank()) {
+                    numbered.copy(thumbnailUrl = cover)
                 } else {
-                    song
+                    numbered
                 }
             }
         // Asked here as well as inside [Downloads.enqueue] — not instead of it.
@@ -3691,6 +3655,7 @@ private fun BitChordApp(
                                 channelId = pageRoute.channelId,
                                 actions = channelActions,
                                 contentPadding = listPadding,
+                                onPinnedTabs = { channelTabsBar = it },
                             )
                         } else if (pageRoute is AppRoute.YouTubeList) {
                             YouTubeListScreen(
@@ -3916,7 +3881,11 @@ private fun BitChordApp(
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                 replay = {
-                                    LibraryProfileHeader(libraryProfile, account) {
+                                    LibraryProfileHeader(
+                                        libraryProfile,
+                                        account,
+                                        onRecap = { replayStory = ReplayStoryPage.INTRO },
+                                    ) {
                                         replayLandingPage = ReplayStoryPage.INTRO
                                         navigator.push(AppRoute.Replay)
                                     }
@@ -4123,7 +4092,18 @@ private fun BitChordApp(
                     // Search's source switcher and YouTube filters ride in the
                     // bar, under the field, so Liquid Glass can sample the
                     // results scrolling beneath them like the field's pill.
-                    belowBar = if (route is AppRoute.Search || homeChipsShown) {
+                    belowBar = if (route is AppRoute.Channel && channelTabsBar != null) {
+                        {
+                            channelTabsBar?.let { bar ->
+                                PillSegmentedControl(
+                                    options = bar.titles,
+                                    selectedIndex = bar.selected,
+                                    onSelect = bar.onSelect,
+                                    track = glassChipTrack(),
+                                )
+                            }
+                        }
+                    } else if (route is AppRoute.Search || homeChipsShown) {
                         {
                             val density = LocalDensity.current
                             val onSearch = route is AppRoute.Search
@@ -6852,4 +6832,71 @@ private fun WatchOverlay(
         actions = actions,
         onCollapse = WatchMode::minimize,
     )
+}
+
+/**
+ * Re-reads the open page when what a device page is a listing of changes
+ * under it. Its own function so the app's root composable stays under the
+ * JVM's method-size limit.
+ */
+@Composable
+private fun LocalPageReloads(
+    topDetail: io.musiync.app.data.model.DetailPage?,
+    viewModel: MainViewModel,
+    savedDownloads: Any?,
+    savedCollections: Any?,
+    offlinePlaylists: Any?,
+    tagsSaved: Int,
+    localMusicFolderUri: Any?,
+    filterNonMusicAudio: Any?,
+    webdavUrl: Any?,
+    smbHost: Any?,
+) {
+    LaunchedEffect(savedDownloads, savedCollections, topDetail?.browseId) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        val open = openPage.browseId
+        // A downloaded playlist's page is a snapshot of the same folder and goes
+        // stale for the same reasons — and it is the one page a delete can empty
+        // out entirely, which is worth saying rather than leaving rows behind
+        // that play nothing.
+        // An album or artist out of one of those folders goes stale with it.
+        val folder = LocalGroups.folderOf(open) ?: open
+        if (openPage.songs !is UiState.Loading &&
+            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
+                io.musiync.app.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
+        ) {
+            viewModel.reloadLocalDetail(open)
+        }
+    }
+    // An offline playlist's page is the store's, and follows it: a track
+    // removed from its menu, or a like from the player, leaves no stale row.
+    // Apart from the effect above so a like never re-lists the Downloads folder.
+    LaunchedEffect(topDetail?.browseId, offlinePlaylists) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
+            viewModel.reloadLocalDetail(openPage.browseId)
+        }
+    }
+    LaunchedEffect(tagsSaved) {
+        if (tagsSaved == 0) return@LaunchedEffect
+        // The media scanner re-reads the file on its own time.
+        delay(1_500)
+        topDetail?.browseId?.let(viewModel::reloadLocalDetail)
+    }
+    LaunchedEffect(localMusicFolderUri, filterNonMusicAudio) {
+        val open = topDetail?.browseId
+        if (open == "local:all" || LocalGroups.folderOf(open) == "local:all") {
+            viewModel.reloadLocalDetail(open!!)
+        }
+    }
+    LaunchedEffect(webdavUrl) {
+        if (topDetail?.browseId == io.musiync.app.data.webdav.WebDavConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(io.musiync.app.data.webdav.WebDavConfig.BROWSE_ID)
+        }
+    }
+    LaunchedEffect(smbHost) {
+        if (topDetail?.browseId == io.musiync.app.data.smb.SmbConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(io.musiync.app.data.smb.SmbConfig.BROWSE_ID)
+        }
+    }
 }

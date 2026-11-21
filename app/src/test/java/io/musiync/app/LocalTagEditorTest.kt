@@ -22,4 +22,17 @@ class LocalTagEditorTest {
         val sorted = listOf(s("c", null), s("b", 2), s("a", null), s("d", 1)).sortedForLibrary(LocalMusicSort.TRACK_NUMBER)
         assertEquals(listOf("d", "b", "a", "c"), sorted.map { it.videoId })
     }
+
+    @Test
+    fun videoIdOf_readsEveryLinkShape() {
+        val id = "dQw4w9WgXcQ"
+        listOf(
+            "https://www.youtube.com/watch?v=$id&t=10s",
+            "https://music.youtube.com/watch?v=$id&list=RDAMVM",
+            "https://youtu.be/$id?si=abc",
+            "https://youtube.com/shorts/$id",
+            id,
+        ).forEach { assertEquals(it, id, LocalTagEditor.videoIdOf(it)) }
+        assertEquals(null, LocalTagEditor.videoIdOf("https://example.com/watch"))
+    }
 }
