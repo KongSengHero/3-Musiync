@@ -617,6 +617,7 @@
     <string name="sort_title_descending">По алфавиту (Я — А)</string>
     <string name="sort_date_added">По дате добавления (сначала новые)</string>
     <string name="sort_date_modified">По дате изменения (сначала новые)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">Использовать все папки с аудио</string>
     <string name="use_all_audio_folders_subtitle">Снять ограничение по папкам и сканировать музыку по всему устройству</string>
     <string name="album">альбом</string>

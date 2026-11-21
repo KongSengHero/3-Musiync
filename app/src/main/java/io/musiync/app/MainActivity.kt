@@ -790,6 +790,9 @@ private fun BitChordApp(
     // The same two, over the device's own playlists — for a track that is a
     // file on it, and for "New playlist" on Local Music's Playlists tab.
     var offlinePlaylistTarget by remember { mutableStateOf<Song?>(null) }
+    // The device file whose tags are being edited, and a count of saves for the page to re-read after.
+    var tagEditTarget by remember { mutableStateOf<Song?>(null) }
+    var tagsSaved by remember { mutableIntStateOf(0) }
     var creatingOfflinePlaylist by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
     // Which album or playlist the collection menu is open on, or null when it
@@ -1166,6 +1169,12 @@ private fun BitChordApp(
         if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
             viewModel.reloadLocalDetail(openPage.browseId)
         }
+    }
+    LaunchedEffect(tagsSaved) {
+        if (tagsSaved == 0) return@LaunchedEffect
+        // The media scanner re-reads the file on its own time.
+        delay(1_500)
+        topDetail?.browseId?.let(viewModel::reloadLocalDetail)
     }
     LaunchedEffect(localMusicFolderUri, filterNonMusicAudio) {
         val open = topDetail?.browseId
@@ -4540,6 +4549,10 @@ private fun BitChordApp(
         // shows on top. It follows whatever the player moves on to.
         WatchHost(player, controller, togglePlayPause, watchActions, autoplayEnabled, controlsLocked)
 
+        tagEditTarget?.let { target ->
+            io.musiync.app.ui.tags.TagEditorSheet(target, onDismiss = { tagEditTarget = null }, onSaved = { tagsSaved++ })
+        }
+
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
         // its way out — see [pageBackdrop]. Read in a scope of its own, as
@@ -4803,6 +4816,14 @@ private fun BitChordApp(
                             OfflinePlaylists.remove(id, song)
                         }
                     },
+                onEditTags = if (io.musiync.app.data.LocalTagEditor.canEdit(song)) {
+                    {
+                        songActions = null
+                        tagEditTarget = song
+                    }
+                } else {
+                    null
+                },
                 onRemoveFromCache = if (inCache) {
                     {
                         songActions = null

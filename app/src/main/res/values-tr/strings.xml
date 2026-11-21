@@ -621,6 +621,7 @@
     <string name="sort_title_descending">Alfabetik (Z\'den A\'ya)</string>
     <string name="sort_date_added">Eklenme tarihi (önce en yeni)</string>
     <string name="sort_date_modified">Değiştirilme tarihi (önce en yeni)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">Tüm ses klasörlerini kullan</string>
     <string name="use_all_audio_folders_subtitle">Klasör sınırını kaldırır ve tüm cihazda müzik tarar</string>
     <string name="album">albüm</string>

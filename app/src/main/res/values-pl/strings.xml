@@ -543,6 +543,7 @@
     <string name="sort_title_descending">Alfabetycznie (Z-A)</string>
     <string name="sort_date_added">Data dodania (najnowsze na początku)</string>
     <string name="sort_date_modified">Data modyfikacji (najnowsze na początku)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">Użyj wszystkich folderów audio</string>
     <string name="use_all_audio_folders_subtitle">Usunięcie limitu folderów i skanowanie muzyki na całym urządzeniu</string>
     <string name="album">album</string>

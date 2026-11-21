@@ -155,6 +155,8 @@ enum class LocalMusicSort {
     TITLE_DESC,
     DATE_ADDED,
     DATE_MODIFIED,
+    /** By the file's track-number tag (untagged last), then title — for setting the order by hand. */
+    TRACK_NUMBER,
 }
 
 /**

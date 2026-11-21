@@ -601,6 +601,7 @@
     <string name="sort_title_descending">ตามตัวอักษร (ฮ ถึง ก)</string>
     <string name="sort_date_added">วันที่เพิ่ม (ใหม่สุดก่อน)</string>
     <string name="sort_date_modified">วันที่แก้ไข (ใหม่สุดก่อน)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">ใช้โฟลเดอร์เสียงทั้งหมด</string>
     <string name="use_all_audio_folders_subtitle">ยกเลิกขีดจำกัดโฟลเดอร์และสแกนเพลงทั่วทั้งอุปกรณ์</string>
     <string name="album">อัลบั้ม</string>

@@ -592,6 +592,7 @@
     <string name="sort_title_descending">Alphabetisch (Z bis A)</string>
     <string name="sort_date_added">Hinzugefügt (neueste zuerst)</string>
     <string name="sort_date_modified">Geändert (neueste zuerst)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">Alle Audioordner verwenden</string>
     <string name="use_all_audio_folders_subtitle">Entfernt die Ordnerbegrenzung und durchsucht Musik auf dem gesamten Gerät</string>
     <string name="album">Album</string>

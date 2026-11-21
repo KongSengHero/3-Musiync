@@ -573,6 +573,7 @@
     <string name="sort_title_descending">Alfabet (Z ke A)</string>
     <string name="sort_date_added">Tanggal ditambahkan (terbaru dahulu)</string>
     <string name="sort_date_modified">Tanggal diubah (terbaru dahulu)</string>
+    <string name="sort_track_number">Track number</string>
     <string name="use_all_audio_folders">Gunakan semua folder audio</string>
     <string name="use_all_audio_folders_subtitle">Menghapus batas folder dan memindai musik di seluruh perangkat</string>
     <string name="album">album</string>
