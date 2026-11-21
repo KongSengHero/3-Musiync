@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -134,12 +135,14 @@ private fun joinedText(profile: LibraryProfile): String {
 internal fun LibraryProfileHeader(
     profile: LibraryProfile,
     account: Account?,
-    /** Opens the listening summary, once the card's barcode has been scratched and read. */
-    onRecap: () -> Unit,
+    /** The app's player, paused while the recap plays its own snippets. */
+    mainPlayer: () -> androidx.media3.common.Player?,
     onViewStats: () -> Unit,
 ) {
     val morph = profile.morph
     var scratching by remember { mutableStateOf(false) }
+    // Where the header sits on screen, for the recap story to shrink back into.
+    val headerSlot = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(profile) { profile.load() }
 
@@ -185,6 +188,7 @@ internal fun LibraryProfileHeader(
                 .clip(RoundedCornerShape(26.dp))
                 .background(HeaderGrey)
                 .profileDots(color = { HeaderDots })
+                .onPlaced { headerSlot[0] = it }
                 .padding(horizontal = 18.dp, vertical = 26.dp),
         ) {
             Box(
@@ -241,11 +245,22 @@ internal fun LibraryProfileHeader(
         if (scratching) {
             ScratchRecapDialog(
                 username = account?.name.orEmpty(),
+                photo = account?.thumbnailUrl,
                 cardNumber = cardNumberOf(account),
-                // Any listening at all to sum up reads as a valid card.
-                hasRecap = (profile.totals?.firstOrNull()?.playTimeMs ?: 0L) > 0L,
+                joinedText = joinedText(profile),
                 time = { sway },
-                onRecap = onRecap,
+                headerCard = {
+                    morph.cardSlot?.takeIf { it.isAttached }?.let { c ->
+                        androidx.compose.ui.geometry.Rect(
+                            c.positionOnScreen(),
+                            androidx.compose.ui.geometry.Size(c.size.width.toFloat(), c.size.height.toFloat()),
+                        )
+                    } ?: androidx.compose.ui.geometry.Rect.Zero
+                },
+                headerBottom = {
+                    headerSlot[0]?.takeIf { it.isAttached }?.let { it.positionOnScreen().y + it.size.height } ?: 0f
+                },
+                mainPlayer = mainPlayer,
                 onDismiss = { scratching = false },
             )
         }

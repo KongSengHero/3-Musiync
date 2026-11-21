@@ -3892,7 +3892,7 @@ private fun BitChordApp(
                                     LibraryProfileHeader(
                                         libraryProfile,
                                         account,
-                                        onRecap = { replayStory = ReplayStoryPage.INTRO },
+                                        mainPlayer = { controller },
                                     ) {
                                         replayLandingPage = ReplayStoryPage.INTRO
                                         navigator.push(AppRoute.Replay)
