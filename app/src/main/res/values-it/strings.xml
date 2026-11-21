@@ -1398,7 +1398,7 @@
     <string name="bit_perfect_status_inexact">%1$s · non esatto: questa sorgente non è PCM lossless</string>
     <string name="bit_perfect_status_waiting">In attesa di un brano lossless su un\'uscita supportata</string>
     <string name="bit_perfect_status_unavailable">Non disponibile per questo brano (%1$s)</string>
-    <string name="tab_star">Star</string>
+    <string name="tab_star">Subscriptions</string>
     <string name="coming_soon">Coming soon</string>
     <string name="nav_bar">Navigation bar</string>
     <string name="nav_bar_footer">Choose which tabs appear and their order. At least 2 stay on.</string>

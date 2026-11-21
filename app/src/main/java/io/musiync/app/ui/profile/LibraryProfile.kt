@@ -190,7 +190,16 @@ internal fun LibraryProfileHeader(
                     .fillMaxWidth()
                     .aspectRatio(IdCardAspect)
                     .onPlaced { morph.cardSlot = it }
-                    .pointerInputTilt { tiltTarget = it }
+                    .pointerInputTilt(
+                        onTilt = { tiltTarget = it },
+                        // Pulled down, as in Mochy: the card opens the profile page.
+                        onPullDown = {
+                            if (!morph.holdsPage) {
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                morph.open()
+                            }
+                        },
+                    )
                     .graphicsLayer {
                         // under the profile page the card holds still, and eases back into leaning as it closes
                         val follow = morph.cardFollow.value
@@ -231,19 +240,30 @@ internal fun LibraryProfileHeader(
     }
 }
 
-/** Tilt follows the finger; nothing is consumed, so the list still scrolls. */
-private fun Modifier.pointerInputTilt(onTilt: (Offset) -> Unit): Modifier =
+/**
+ * Tilt follows the finger; nothing is consumed, so the list still scrolls.
+ * Positions are the card's own, so while the list scrolls under the finger
+ * they barely move: only a pull at the top of the list, with the card held
+ * still, adds up to [onPullDown].
+ */
+private fun Modifier.pointerInputTilt(onTilt: (Offset) -> Unit, onPullDown: () -> Unit): Modifier =
     this.then(
         Modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var acc = Offset.Zero
+                var pulled = false
+                val pullPx = 64.dp.toPx()
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) break
                     acc += change.positionChange()
                     onTilt(Offset((acc.x * 0.09f).coerceIn(-26f, 26f), (-acc.y * 0.07f).coerceIn(-18f, 18f)))
+                    if (!pulled && acc.y > pullPx && acc.y > abs(acc.x) * 1.5f) {
+                        pulled = true
+                        onPullDown()
+                    }
                 }
                 onTilt(Offset.Zero)
             }

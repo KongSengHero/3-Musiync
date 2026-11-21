@@ -29,6 +29,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -74,7 +76,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Upgrade
 import io.musiync.app.data.listentogether.ServerConnectionState
 import androidx.compose.material3.DropdownMenu
@@ -176,7 +178,6 @@ import io.musiync.app.ui.navigation.AppDestination
 import io.musiync.app.ui.navigation.AppRoute
 import io.musiync.app.ui.shell.NavTab
 import io.musiync.app.ui.shell.SearchPill
-import io.musiync.app.ui.shell.StarPlaceholder
 import io.musiync.app.ui.screens.EqualizerPresetPage
 import io.musiync.app.ui.screens.SettingsChoicePage
 import io.musiync.app.ui.components.SpotifyImportAlert
@@ -1325,6 +1326,8 @@ private fun BitChordApp(
     // Pull-to-refresh: the drag lives with the feed, but the indicator is the
     // line under the top bar, so the state has to be visible to both.
     val homePull = rememberPullToRefreshState()
+    val subscriptionsListState = rememberLazyListState()
+    val subscriptionsPull = rememberPullToRefreshState()
     val explorePull = rememberPullToRefreshState()
     val libraryPull = rememberPullToRefreshState()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
@@ -1441,7 +1444,7 @@ private fun BitChordApp(
                 NavTab.HomeFeed -> BottomTab(homeLabel, BitChordIcons.Home)
                 NavTab.Explore -> BottomTab(exploreLabel, BitChordIcons.TabExplore)
                 NavTab.Library -> BottomTab(libraryLabel, BitChordIcons.TabLibrary)
-                NavTab.Star -> BottomTab(starLabel, Icons.Rounded.Star)
+                NavTab.Star -> BottomTab(starLabel, Icons.Rounded.Subscriptions)
             }
         }
     }
@@ -3853,7 +3856,42 @@ private fun BitChordApp(
                                     }
                                 },
                             )
-                            TAB_STAR -> StarPlaceholder(contentPadding = listPadding)
+                            TAB_STAR -> {
+                                // Refreshed on every visit; what was loaded stays up meanwhile.
+                                LaunchedEffect(signedIn) { viewModel.loadSubscriptions() }
+                                val subscriptions by viewModel.subscriptionsFeed.collectAsStateWithLifecycle()
+                                val channels by viewModel.subscribedChannels.collectAsStateWithLifecycle()
+                                if (subscriptions is MainViewModel.YouTubeFeedState.Unavailable) {
+                                    io.musiync.app.ui.shell.SubscriptionsUnavailable(
+                                        signedIn = signedIn,
+                                        onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                        onRetry = viewModel::loadSubscriptions,
+                                        contentPadding = listPadding,
+                                    )
+                                } else {
+                                    val ready = subscriptions as? MainViewModel.YouTubeFeedState.Ready
+                                    YouTubeHomeScreen(
+                                        videos = ready?.videos.orEmpty(),
+                                        loading = ready == null,
+                                        loadingMore = ready?.loadingMore == true,
+                                        listState = subscriptionsListState,
+                                        contentPadding = listPadding,
+                                        refreshing = false,
+                                        onRefresh = viewModel::loadSubscriptions,
+                                        pullState = subscriptionsPull,
+                                        onVideoClick = playYouTubeVideo,
+                                        onVideoLongPress = { video -> openSongMenu(video.asSong()) },
+                                        onChannelClick = { video -> video.channelId?.let { openChannel(it, video.channel) } },
+                                        onLoadMore = viewModel::loadMoreSubscriptions,
+                                        currentVideoId = player.song?.videoId,
+                                        header = channels.takeIf { it.isNotEmpty() }?.let { list ->
+                                            {
+                                                io.musiync.app.ui.shell.SubscribedChannelsRow(list) { openChannel(it.channelId, it.title) }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                             else -> LibraryScreen(
                                 modifier = Modifier.libraryProfilePage(libraryProfile),
                                 signedIn = signedIn,
@@ -4500,7 +4538,7 @@ private fun BitChordApp(
         // ---- YouTube watch page ----
         // Over the app but under its menus and dialogs, so a ⋯ opened from it
         // shows on top. It follows whatever the player moves on to.
-        WatchHost(player, controller, togglePlayPause, watchActions)
+        WatchHost(player, controller, togglePlayPause, watchActions, autoplayEnabled, controlsLocked)
 
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
@@ -6665,6 +6703,8 @@ private fun WatchHost(
     controller: androidx.media3.session.MediaController?,
     togglePlayPause: () -> Unit,
     actions: WatchActions,
+    autoplayEnabled: Boolean,
+    queueLocked: Boolean,
 ) {
     val song = player.song
     SideEffect {
@@ -6689,11 +6729,12 @@ private fun WatchHost(
     }
     androidx.compose.animation.AnimatedVisibility(
         visible = open != null,
-        enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
-        exit = fadeOut(tween(150)),
+        // Critically damped: up quick, no bounce. A minimize has already slid the page away, so it only clears.
+        enter = slideInVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { it },
+        exit = fadeOut(tween(90)),
     ) {
         val shown = open ?: last[0] ?: return@AnimatedVisibility
-        WatchOverlay(shown.first, shown.second, player, controller, togglePlayPause, actions)
+        WatchOverlay(shown.first, shown.second, player, controller, togglePlayPause, actions, autoplayEnabled, queueLocked)
     }
 }
 
@@ -6726,25 +6767,31 @@ private fun WatchOverlay(
     controller: androidx.media3.session.MediaController?,
     togglePlayPause: () -> Unit,
     actions: WatchActions,
+    autoplayEnabled: Boolean,
+    queueLocked: Boolean,
 ) {
     val playing = player.song
     var fullscreen by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(controller?.playbackParameters?.speed ?: 1f) }
     val activity = LocalContext.current as? android.app.Activity
-    // Full screen: sideways, the system bars hidden; put back on the way out.
+    val orientation = io.musiync.app.ui.theme.rememberScreenOrientation()
+    var wasFullscreen by remember { mutableStateOf(false) }
+    // Full screen: sideways, the system bars hidden. Leaving it turns the
+    // screen upright at once, even held sideways, and gives rotation back to
+    // the sensor once the phone is upright, as YouTube does.
     DisposableEffect(fullscreen, activity) {
         val window = activity?.window
         val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
         if (fullscreen) {
-            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            orientation.landscape()
             bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else if (wasFullscreen) {
+            orientation.portrait()
         }
+        wasFullscreen = fullscreen
         onDispose {
-            if (fullscreen) {
-                activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            }
+            if (fullscreen) bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
     }
     WatchScreen(
@@ -6774,6 +6821,12 @@ private fun WatchOverlay(
             queue = player.queue,
             queueIndex = player.queueIndex,
             onJump = { index -> controller?.seekTo(index, 0L) },
+            onRemove = { controller?.removeMediaItem(it) },
+            onMove = { from, to -> controller?.moveMediaItem(from, to) },
+            onClearQueue = { controller?.let { QueueCoordinator.clearUserQueue(it) } },
+            onQueueDragActive = { active -> controller?.setQueueDragActive(active) },
+            autoplayEnabled = autoplayEnabled,
+            queueLocked = queueLocked,
         ),
         actions = actions,
         onCollapse = WatchMode::minimize,

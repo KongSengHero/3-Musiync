@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import io.musiync.app.ui.player.InlineQueue
+import io.musiync.app.ui.player.PLAYER_GUTTER
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.zIndex
@@ -166,6 +170,13 @@ class WatchPlayer(
     val queue: List<Song> = emptyList(),
     val queueIndex: Int = 0,
     val onJump: (Int) -> Unit = {},
+    /** Queue edits, as the music player's queue makes them. */
+    val onRemove: (Int) -> Unit = {},
+    val onMove: (Int, Int) -> Unit = { _, _ -> },
+    val onClearQueue: () -> Unit = {},
+    val onQueueDragActive: (Boolean) -> Unit = {},
+    val autoplayEnabled: Boolean = false,
+    val queueLocked: Boolean = false,
 )
 
 /** The watch page's requests, and where its taps go. */
@@ -250,18 +261,25 @@ fun WatchScreen(
     var pull by remember { mutableFloatStateOf(0f) }
     var settle by remember { mutableStateOf<Job?>(null) }
     val density = LocalDensity.current
-    val travel = with(density) { 720.dp.toPx() }
+    // The page's own height, so a minimize carries it all the way off the screen.
+    var pageHeight by remember { mutableIntStateOf(0) }
+    val travel = if (pageHeight > 0) pageHeight.toFloat() else with(density) { 720.dp.toPx() }
     val swipe = with(density) { 96.dp.toPx() }
+    // A quick flick counts even when it travelled less than [swipe].
+    val fling = with(density) { 900.dp.toPx() }
     val latest by rememberUpdatedState(player)
     fun springBack() {
         settle?.cancel()
         settle = scope.launch { animate(pull, 0f, animationSpec = spring(dampingRatio = 0.8f)) { v, _ -> pull = v } }
     }
     // Slides away, then hands over to the mini player.
-    fun collapse() {
+    fun collapse(velocity: Float = 0f) {
         settle?.cancel()
         settle = scope.launch {
-            animate(pull.coerceAtLeast(0f), travel, animationSpec = tween(220)) { v, _ -> pull = v }
+            animate(
+                pull.coerceAtLeast(0f), travel, initialVelocity = velocity.coerceAtLeast(0f),
+                animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium, visibilityThreshold = 2f),
+            ) { v, _ -> pull = v }
             onCollapse()
         }
     }
@@ -269,12 +287,14 @@ fun WatchScreen(
         settle?.cancel()
         pull = if (latest.fullscreen) (pull + dy).coerceAtLeast(0f) else (pull + dy).coerceIn(-swipe * 1.5f, travel)
     }
-    val onPullEnd: () -> Unit = {
+    val onPullEnd: (Float) -> Unit = { velocity ->
         val p = latest
+        val down = pull > swipe || (pull > 0f && velocity > fling)
+        val up = pull < -swipe || (pull < 0f && velocity < -fling)
         when {
-            pull > swipe && p.fullscreen -> { p.onFullscreen(false); pull = 0f }
-            pull > swipe -> collapse()
-            pull < -swipe && !p.fullscreen -> { p.onFullscreen(true); pull = 0f }
+            down && p.fullscreen -> { p.onFullscreen(false); pull = 0f }
+            down -> collapse(velocity)
+            up && !p.fullscreen -> { p.onFullscreen(true); pull = 0f }
             else -> springBack()
         }
     }
@@ -309,15 +329,17 @@ fun WatchScreen(
                 translationY = pull.coerceAtLeast(0f)
                 scaleX = 1f - 0.08f * down
                 scaleY = 1f - 0.08f * down
-                alpha = 1f - 0.4f * down
+                // Solid while held, gone by the bottom, so the hand-over to the mini player has no flash.
+                alpha = 1f - down * down
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
+            .onSizeChanged { pageHeight = it.height }
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         VideoArea(
             videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
-            onCollapse = ::collapse, onSettings = { panel = Panel.SETTINGS },
+            onCollapse = { collapse() }, onSettings = { panel = Panel.SETTINGS },
             onChapters = { panel = Panel.DESCRIPTION },
             onPull = onPull, onPullEnd = onPullEnd,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).zIndex(1f).graphicsLayer {
@@ -380,39 +402,28 @@ fun WatchScreen(
     }
 }
 
-/** The app's own queue, for a video not played from a YouTube playlist. */
+/**
+ * The app's own queue, for a video not played from a YouTube playlist: the
+ * music player's queue itself, so rows drag to reorder, swipe away and clear
+ * the same way. That list is drawn for the player's dark backdrop, so it
+ * keeps one here.
+ */
 @Composable
 private fun AppQueuePanel(player: WatchPlayer, onClose: () -> Unit) {
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (player.queueIndex - 1).coerceAtLeast(0))
     PanelHeader("Up next", trailing = "${player.queueIndex + 1}/${player.queue.size}", onClose = onClose)
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-        itemsIndexed(player.queue, key = { i, s -> "aq:$i:${s.videoId}" }) { index, song ->
-            val current = index == player.queueIndex
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(if (current) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f) else Color.Transparent)
-                    .clickable { player.onJump(index) }
-                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.width(if (song.isVideo) 120.dp else 56.dp).aspectRatio(if (song.isVideo) 16f / 9f else 1f)
-                        .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    AsyncImage(song.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-                    song.durationText?.let {
-                        Text(it, fontSize = 11.sp, color = Color.White,
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
-                                .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp))
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+    Box(Modifier.fillMaxSize().background(Color(0xFF121212)).padding(horizontal = PLAYER_GUTTER)) {
+        InlineQueue(
+            queue = player.queue,
+            currentIndex = player.queueIndex,
+            autoplayEnabled = player.autoplayEnabled,
+            controlsLocked = player.queueLocked,
+            onJumpTo = player.onJump,
+            onRemove = player.onRemove,
+            onMove = player.onMove,
+            onClear = player.onClearQueue,
+            onDragActiveChange = player.onQueueDragActive,
+            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+        )
     }
 }
 
@@ -432,7 +443,8 @@ private fun VideoArea(
     onSettings: () -> Unit,
     onChapters: () -> Unit,
     onPull: (Float) -> Unit,
-    onPullEnd: () -> Unit,
+    /** With the finger's speed at let-go, px a second, down positive. */
+    onPullEnd: (Float) -> Unit,
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -488,11 +500,17 @@ private fun VideoArea(
                 )
             }
             .pointerInput(Unit) {
+                // Tracked on the summed travel: the page moves with the finger, so local positions barely change.
+                val tracker = VelocityTracker()
+                var travelled = 0f
                 detectVerticalDragGestures(
-                    onDragEnd = { latestPull.second() },
-                    onDragCancel = { latestPull.second() },
+                    onDragStart = { tracker.resetTracking(); travelled = 0f },
+                    onDragEnd = { latestPull.second(tracker.calculateVelocity().y) },
+                    onDragCancel = { latestPull.second(0f) },
                 ) { change, amount ->
                     change.consume()
+                    travelled += amount
+                    tracker.addPosition(change.uptimeMillis, Offset(0f, travelled))
                     latestPull.first(amount)
                 }
             }
