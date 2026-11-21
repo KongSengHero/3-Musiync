@@ -17,6 +17,21 @@ class LocalTagEditorTest {
     }
 
     @Test
+    fun searchQuery_keepsEveryWordOfANightcoreTitle() {
+        assertEquals("Nightcore - Paralyzed", LocalTagEditor.searchQuery("Nightcore - Paralyzed - (Lyrics)", "Unknown Artist"))
+    }
+
+    @Test
+    fun rankMatches_putsTheMatchSharingMoreWordsFirst() {
+        val ranked = LocalTagEditor.rankMatches(
+            "Nightcore - Paralyzed",
+            listOf("Paralyzed NF", "Paralyzed Sueco", "Nightcore - Paralyzed NightcoreReality"),
+        ) { it }
+        assertEquals("Nightcore - Paralyzed NightcoreReality", ranked.first())
+        assertEquals(listOf("Paralyzed NF", "Paralyzed Sueco"), ranked.drop(1))
+    }
+
+    @Test
     fun trackNumberSort_putsUntaggedLast() {
         fun s(id: String, track: Int?) = Song(videoId = id, title = id, artist = "", thumbnailUrl = null, trackNumber = track)
         val sorted = listOf(s("c", null), s("b", 2), s("a", null), s("d", 1)).sortedForLibrary(LocalMusicSort.TRACK_NUMBER)

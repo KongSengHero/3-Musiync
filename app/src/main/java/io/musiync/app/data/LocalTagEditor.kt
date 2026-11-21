@@ -63,6 +63,8 @@ object LocalTagEditor {
     }
 
     /** What jaudiotagger can open. */
+    private val MP4 = setOf("m4a", "mp4")
+
     private val EDITABLE = setOf("mp3", "m4a", "mp4", "aac", "flac", "ogg", "wav", "aif", "aiff", "wma", "dsf")
 
     private val ready by lazy {
@@ -152,24 +154,57 @@ object LocalTagEditor {
             }
             audio.commit()
         } catch (e: Exception) {
+            // jaudiotagger can't rewrite fragmented MP4 (how YouTube audio comes); the app's own MP4 writer can.
             copy.delete()
-            return@withContext Outcome.Failed("Couldn't write the tags: ${e.message}")
+            val retagged = if (extensionOf(song) in MP4) {
+                runCatching {
+                    val fresh = copyIn(context, song)
+                    val cover = artwork ?: tags.artwork.takeUnless { removeArtwork }
+                    val bytes = io.musiync.app.download.Mp4Tagger.retag(fresh.readBytes(), tags, cover)
+                    if (bytes == null) {
+                        fresh.delete()
+                        null
+                    } else {
+                        fresh.writeBytes(bytes)
+                        fresh
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
+            return@withContext retagged?.let { writeBack(context, song, uri, it) }
+                ?: Outcome.Failed("Couldn't write the tags: ${e.message}")
         }
-        try {
+        writeBack(context, song, uri, copy)
+    }
+
+    private fun writeBack(context: Context, song: Song, uri: Uri, copy: File): Outcome {
+        return try {
             context.contentResolver.openOutputStream(uri, "wt")?.use { out -> copy.inputStream().use { it.copyTo(out) } }
-                ?: return@withContext Outcome.Failed("The file can't be opened for writing")
-            copy.delete()
+                ?: return Outcome.Failed("The file can't be opened for writing")
             // Re-read by the scanner, so Library, album art and track order follow.
             song.localPath?.let { MediaScannerConnection.scanFile(context, arrayOf(it), null, null) }
             Outcome.Saved
         } catch (e: SecurityException) {
-            copy.delete()
             accessRequest(context, uri, e)?.let { Outcome.NeedsAccess(it) }
                 ?: Outcome.Failed("This app isn't allowed to change that file")
         } catch (e: Exception) {
-            copy.delete()
             Outcome.Failed("Couldn't save the file: ${e.message}")
+        } finally {
+            copy.delete()
         }
+    }
+
+    /**
+     * One prompt for write access to every one of [songs] (Android 11+), so a
+     * batch edit asks once rather than per file. Null where there is no such
+     * prompt; files that then still need asking come back as [Outcome.NeedsAccess].
+     */
+    fun batchAccessRequest(context: Context, songs: List<Song>): IntentSender? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val uris = songs.mapNotNull { s -> s.localUri?.let(Uri::parse)?.takeIf { it.authority == MediaStore.AUTHORITY } }
+        if (uris.isEmpty()) return null
+        return runCatching { MediaStore.createWriteRequest(context.contentResolver, uris).intentSender }.getOrNull()
     }
 
     private fun accessRequest(context: Context, uri: Uri, e: SecurityException): IntentSender? = when {
@@ -209,6 +244,23 @@ object LocalTagEditor {
     }
 
     /**
+     * [candidates] best first: by how many of the file's own words ([query])
+     * each one's title, artist and album share, so "Nightcore - Paralyzed"
+     * puts the Nightcore upload ahead of the plain "Paralyzed". Ties keep
+     * YouTube's order.
+     */
+    fun <T> rankMatches(query: String, candidates: List<T>, text: (T) -> String): List<T> {
+        val words = wordsOf(query)
+        if (words.isEmpty()) return candidates
+        return candidates.withIndex()
+            .sortedWith(compareByDescending<IndexedValue<T>> { (_, c) -> wordsOf(text(c)).count { it in words } }.thenBy { it.index })
+            .map { it.value }
+    }
+
+    private fun wordsOf(text: String): Set<String> =
+        text.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length > 1 }.toSet()
+
+    /**
      * What to search for a file with: its title, unless that is just the file
      * name, then the name cleaned of the usual upload noise.
      */
@@ -218,6 +270,8 @@ object LocalTagEditor {
             .replace(Regex("""[\(\[][^\)\]]*(official|video|audio|lyric|mv|hd|4k|visuali[sz]er)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s+"""), " ")
             .trim()
+            // "Nightcore - Paralyzed - (Lyrics)" leaves a dangling dash behind.
+            .trim('-', '–', '|', ':', ' ')
         val by = artist.trim().takeUnless { it.isEmpty() || it.equals("Unknown Artist", true) || cleaned.contains(it, true) }
         return listOfNotNull(cleaned, by).joinToString(" ")
     }

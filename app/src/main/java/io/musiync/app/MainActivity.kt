@@ -793,6 +793,7 @@ private fun BitChordApp(
     // The device file whose tags are being edited, and a count of saves for the page to re-read after.
     var tagEditTarget by remember { mutableStateOf<Song?>(null) }
     var tagsSaved by remember { mutableIntStateOf(0) }
+    var batchTagTargets by remember { mutableStateOf<List<Song>>(emptyList()) }
     var creatingOfflinePlaylist by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
     // Which album or playlist the collection menu is open on, or null when it
@@ -3443,7 +3444,8 @@ private fun BitChordApp(
                                     sort = folderSortOf(page.browseId),
                                     viewType = folderViewTypeOf(page.browseId),
                                     collections = downloadCollections,
-                                    selectable = isDownloads || isCache,
+                                    // Every device folder: holding a song selects it, for batch tag editing too.
+                                    selectable = true,
                                     onOpenGroup = viewModel::openLocalGroup,
                                     onGroupLongPress = { group ->
                                         openBrowseMenu(
@@ -3476,6 +3478,12 @@ private fun BitChordApp(
                                     },
                                     onDownload = if (isCache) downloadFromCache else null,
                                     onRemoveFromCache = if (isCache) removeFromCache else null,
+                                    onEditTags = if (isCache) null else { selected ->
+                                        batchTagTargets = selected.filter(io.musiync.app.data.LocalTagEditor::canEdit)
+                                        if (batchTagTargets.isEmpty()) {
+                                            Toast.makeText(context, "None of those files can be tagged", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
                                     tabs = if (isDevice) LocalFolderTab.DEVICE else LocalFolderTab.BASIC,
                                     playlists = if (isDevice) offlinePlaylistGroups else emptyList(),
                                     onCreatePlaylist = if (isDevice) ({ creatingOfflinePlaylist = true }) else null,
@@ -4531,6 +4539,13 @@ private fun BitChordApp(
 
         tagEditTarget?.let { target ->
             io.musiync.app.ui.tags.TagEditorSheet(target, onDismiss = { tagEditTarget = null }, onSaved = { tagsSaved++ })
+        }
+        if (batchTagTargets.isNotEmpty()) {
+            io.musiync.app.ui.tags.BatchTagEditorSheet(
+                songs = batchTagTargets,
+                onDismiss = { batchTagTargets = emptyList() },
+                onSaved = { tagsSaved++ },
+            )
         }
 
         // ---- The page's still, for a menu hung over it ----
@@ -6472,6 +6487,7 @@ private fun SongSort.localizedLabel(): String = when (this) {
     SongSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     SongSort.DATE_ADDED_ASC -> stringResource(R.string.sort_date_added_oldest)
     SongSort.DATE_ADDED_DESC -> stringResource(R.string.sort_date_added)
+    SongSort.TRACK_NUMBER -> stringResource(R.string.sort_track_number)
 }
 
 /**

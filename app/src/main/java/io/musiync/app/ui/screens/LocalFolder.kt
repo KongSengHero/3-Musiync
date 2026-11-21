@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -138,6 +139,8 @@ class LocalFolder(
     val onDownload: ((List<Song>) -> Unit)? = null,
     /** Cached songs only: takes the selection out of the song cache. */
     val onRemoveFromCache: ((List<Song>) -> Unit)? = null,
+    /** Device files: opens the batch tag editor on the selection, in the order shown. */
+    val onEditTags: ((List<Song>) -> Unit)? = null,
     /** Which ways of looking at the tracks this folder offers, in order. */
     val tabs: List<LocalFolderTab> = LocalFolderTab.BASIC,
     /**
@@ -858,6 +861,15 @@ internal fun LocalFolderSelectionBar(
                 color = MaterialTheme.colorScheme.primary,
                 enabled = count > 0,
                 onClick = { download(chosen()) },
+            )
+        }
+        folder.onEditTags?.let { editTags ->
+            SelectionAction(
+                icon = Icons.Rounded.Edit,
+                label = "Edit tags",
+                color = MaterialTheme.colorScheme.primary,
+                enabled = count > 0,
+                onClick = { editTags(chosen()) },
             )
         }
         folder.onRemoveFromCache?.let { remove ->

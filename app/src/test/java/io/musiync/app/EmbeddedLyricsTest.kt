@@ -73,6 +73,17 @@ class EmbeddedLyricsTest {
     }
 
     @Test
+    fun `retagging an m4a replaces its metadata instead of stacking it`() {
+        val first = Mp4Tagger.tag(minimalMp4(), "old", "a", null, "[00:01.00]old words", null, coverIsPng = false)
+        val edited = io.musiync.app.data.LocalTags(title = "new", artist = "b", lyrics = lrc, track = "7", lyricist = "w")
+        val again = Mp4Tagger.retag(first, edited, cover = null)!!
+        assertEquals(lrc, EmbeddedLyrics.fromBytes(again))
+        val text = String(again, Charsets.ISO_8859_1)
+        assertEquals(1, Regex("udta").findAll(text).count())
+        assert("old" !in text && "new" in text && "LYRICIST" in text)
+    }
+
+    @Test
     fun `a track number goes in beside the lyrics without breaking them`() {
         val m4a = Mp4Tagger.tag(minimalMp4(), "t", "a", null, lrc, null, coverIsPng = false, trackNumber = 3)
         assertEquals(lrc, EmbeddedLyrics.fromBytes(m4a))

@@ -69,6 +69,7 @@ import io.musiync.app.data.model.Song
 import io.musiync.app.data.model.artworkAt
 import io.musiync.app.download.LyricsTag
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
@@ -198,9 +199,14 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                             matches = null
                             scope.launch {
                                 val query = LocalTagEditor.searchQuery(current.title.ifBlank { song.title }, current.artist)
-                                matches = YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull().orEmpty()
+                                // Songs and videos both: a Nightcore, remix or cover upload is a video, not a song.
+                                fun List<SearchResult>?.songs() = orEmpty()
                                     .mapNotNull { r -> (r as? SearchResult.Track)?.song ?: (r as? SearchResult.TopTrack)?.song }
-                                    .take(6)
+                                val songs = async { YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull().songs() }
+                                val videos = async { YtMusicRepository.search(query, SearchFilter.VIDEOS).getOrNull().songs() }
+                                val found = (songs.await().take(5) + videos.await().take(5)).distinctBy { it.videoId }
+                                matches = LocalTagEditor.rankMatches(query, found) { "${it.title} ${it.artist} ${it.albumName.orEmpty()}" }
+                                    .take(8)
                                 searching = false
                             }
                         },
@@ -330,7 +336,7 @@ private fun MatchRow(song: Song, onPick: () -> Unit) {
 }
 
 @Composable
-private fun TagField(
+internal fun TagField(
     label: String,
     value: String,
     modifier: Modifier = Modifier.fillMaxWidth(),

@@ -86,6 +86,71 @@ object Mp4Tagger {
         }.getOrDefault(bytes)
     }
 
+    /**
+     * The tag editor's save for an M4A: every field in [tags], replacing the
+     * file's metadata rather than adding beside it. jaudiotagger refuses the
+     * fragmented MP4 YouTube audio arrives as; this is the same single
+     * insertion the downloads use, after cutting out the old `udta`. Null when
+     * the layout isn't one this recognises.
+     *
+     * Lyricist and the YouTube link go in iTunes freeform items under the names
+     * jaudiotagger reads them back by.
+     */
+    fun retag(bytes: ByteArray, tags: io.musiync.app.data.LocalTags, cover: ByteArray?): ByteArray? = runCatching {
+        val items = mutableListOf<ByteArray>()
+        fun text(code: String, value: String) {
+            if (value.isNotBlank()) items += textItem(code, value.trim())
+        }
+        text("©nam", tags.title)
+        text("©ART", tags.artist)
+        text("©alb", tags.album)
+        text("aART", tags.albumArtist)
+        text("©wrt", tags.composer)
+        text("©gen", tags.genre)
+        text("©day", tags.year)
+        text("©cmt", tags.comment)
+        text("©lyr", tags.lyrics)
+        fun pair(code: String, value: String) {
+            val n = value.filter(Char::isDigit).toIntOrNull()?.takeIf { it in 1..65535 } ?: return
+            items += box(code, dataAtom(0, byteArrayOf(0, 0, (n shr 8).toByte(), n.toByte(), 0, 0, 0, 0)))
+        }
+        pair("trkn", tags.track)
+        pair("disk", tags.disc)
+        if (tags.lyricist.isNotBlank()) items += freeformItem("LYRICIST", tags.lyricist.trim(), ITUNES_MEAN)
+        if (tags.youtubeUrl.isNotBlank()) items += freeformItem("URL_OFFICIAL_RELEASE_SITE", tags.youtubeUrl.trim(), ITUNES_MEAN)
+        if (cover != null && cover.isNotEmpty()) {
+            val png = cover.size > 4 && cover[0] == 0x89.toByte() && cover[1] == 'P'.code.toByte()
+            items += coverItem(cover, png)
+        }
+        var data = bytes
+        while (true) {
+            val moov = parseBoxes(data, 0, data.size).firstOrNull { it.type == "moov" } ?: return null
+            val old = parseBoxes(data, moov.contentOffset, moov.end).firstOrNull { it.type == "udta" } ?: break
+            data = cut(data, moov, old)
+        }
+        val moov = parseBoxes(data, 0, data.size).firstOrNull { it.type == "moov" } ?: return null
+        if (items.isEmpty()) data else insert(data, moov, udtaAtom(metaAtom(ilstAtom(items))))
+    }.getOrNull()
+
+    /** [box] (a child of [moov]) removed, with `moov`'s size and every chunk offset past it pulled back. */
+    private fun cut(bytes: ByteArray, moov: BoxRef, box: BoxRef): ByteArray {
+        val copy = bytes.copyOf()
+        val delta = -box.size
+        if (moov.rawSize32 != 0L) {
+            if (moov.headerLen == 16) writeU64(copy, moov.offset + 8, moov.size.toLong() + delta)
+            else writeU32(copy, moov.offset, moov.size.toLong() + delta)
+        }
+        val offsetBoxes = mutableListOf<BoxRef>()
+        collectOffsetBoxes(bytes, moov, offsetBoxes)
+        offsetBoxes.forEach {
+            when (it.type) {
+                "stco" -> patchStco(copy, it, box.end, delta)
+                "co64" -> patchCo64(copy, it, box.end, delta)
+            }
+        }
+        return copy.copyOfRange(0, box.offset) + copy.copyOfRange(box.end, copy.size)
+    }
+
     private fun insert(bytes: ByteArray, moov: BoxRef, udta: ByteArray): ByteArray {
         val insertAt = moov.end
         val delta = udta.size
@@ -231,15 +296,18 @@ object Mp4Tagger {
      * file — see [EmbeddedLyrics][io.musiync.app.data.lyrics.EmbeddedLyrics],
      * which reads them back.
      */
-    private fun freeformItem(name: String, text: String): ByteArray {
+    private fun freeformItem(name: String, text: String, owner: String = MEAN): ByteArray {
         // Both are FullBoxes: four bytes of version/flags, then the string.
-        val mean = box("mean", ByteArray(4) + MEAN.toByteArray(Charsets.UTF_8))
+        val mean = box("mean", ByteArray(4) + owner.toByteArray(Charsets.UTF_8))
         val label = box("name", ByteArray(4) + name.toByteArray(Charsets.UTF_8))
         return box("----", mean + label + dataAtom(1, text.toByteArray(Charsets.UTF_8)))
     }
 
     /** The reverse-DNS owner of [freeformItem], which is what keeps the name ours. */
     private const val MEAN = "io.musiync.app"
+
+    /** The owner iTunes and jaudiotagger file their own freeform fields under. */
+    private const val ITUNES_MEAN = "com.apple.iTunes"
 
 
     /** A minimal handler box declaring this `meta` as iTunes-style metadata. */

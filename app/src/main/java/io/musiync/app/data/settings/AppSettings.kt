@@ -174,6 +174,8 @@ enum class SongSort {
     TITLE_DESC,
     DATE_ADDED_ASC,
     DATE_ADDED_DESC,
+    /** By the file's track-number tag (untagged last, in page order) — see [LocalMusicSort.TRACK_NUMBER]. */
+    TRACK_NUMBER,
 }
 
 /**
