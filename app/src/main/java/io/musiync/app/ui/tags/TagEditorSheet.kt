@@ -68,6 +68,8 @@ import io.musiync.app.data.model.SearchResult
 import io.musiync.app.data.model.Song
 import io.musiync.app.data.model.artworkAt
 import io.musiync.app.download.LyricsTag
+import io.musiync.app.data.ITunesTags
+import io.musiync.app.data.TagMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -94,20 +96,48 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
     var removeArtwork by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
-    var matches by remember { mutableStateOf<List<Song>?>(null) }
+    var matches by remember { mutableStateOf<List<TagMatch>?>(null) }
     var linking by remember { mutableStateOf(false) }
     var findingLyrics by remember { mutableStateOf(false) }
+    var completing by remember { mutableStateOf(false) }
 
-    /** Fills the fields from a picked match, or from the track a pasted link names. */
-    fun fillFrom(match: Song, current: LocalTags) {
-        tags = current.copy(
-            title = match.title,
-            artist = match.artist,
-            album = match.albumName ?: current.album,
-            albumArtist = current.albumArtist.ifBlank { match.artist },
-            youtubeUrl = "https://music.youtube.com/watch?v=${match.videoId}",
+    /** Lyrics for [now]'s title and artist, into the box; false when none were found. */
+    suspend fun fetchLyrics(now: LocalTags): Boolean {
+        val lookup = song.copy(
+            videoId = LocalTagEditor.videoIdOf(now.youtubeUrl) ?: song.videoId,
+            title = now.title.ifBlank { song.title },
+            artist = now.artist.ifBlank { song.artist },
+            albumName = now.album.ifBlank { null },
         )
-        match.thumbnailUrl.artworkAt(1200)?.let { newArtworkUrl = it; newArtwork = null; removeArtwork = false }
+        val found = LyricsTag.forTrack(lookup) ?: return false
+        tags = (tags ?: now).copy(lyrics = found.plain)
+        return true
+    }
+
+    /**
+     * Fills the fields from a picked match, or from the track a pasted link
+     * names, then completes it: a YouTube match is topped up from Apple's
+     * catalog (year, genre, track and disc numbers, album artist), and the
+     * lyrics are looked up when the file has none. Nothing is saved yet.
+     */
+    fun fillFrom(match: TagMatch, current: LocalTags) {
+        var filled = match.applyTo(current)
+        tags = filled
+        match.artworkUrl?.let { newArtworkUrl = it; newArtwork = null; removeArtwork = false }
+        completing = true
+        scope.launch {
+            if (match.source == TagMatch.Source.YOUTUBE) {
+                val query = LocalTagEditor.searchQuery(match.title, match.artist)
+                LocalTagEditor.rankMatches(query, ITunesTags.search(query)) { "${it.title} ${it.artist}" }
+                    .firstOrNull()
+                    ?.let { apple ->
+                        filled = apple.applyTo(tags ?: filled, fillOnly = true)
+                        tags = filled
+                    }
+            }
+            if ((tags ?: filled).lyrics.isBlank()) fetchLyrics(tags ?: filled)
+            completing = false
+        }
     }
 
     LaunchedEffect(song.videoId) {
@@ -204,15 +234,21 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                                     .mapNotNull { r -> (r as? SearchResult.Track)?.song ?: (r as? SearchResult.TopTrack)?.song }
                                 val songs = async { YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull().songs() }
                                 val videos = async { YtMusicRepository.search(query, SearchFilter.VIDEOS).getOrNull().songs() }
-                                val found = (songs.await().take(5) + videos.await().take(5)).distinctBy { it.videoId }
-                                matches = LocalTagEditor.rankMatches(query, found) { "${it.title} ${it.artist} ${it.albumName.orEmpty()}" }
-                                    .take(8)
+                                // Apple's catalog carries the year, genre and numbers YouTube leaves out.
+                                val apple = async { ITunesTags.search(query) }
+                                val found = (songs.await().take(5) + videos.await().take(5)).distinctBy { it.videoId }.map(TagMatch::of) +
+                                    apple.await().take(5)
+                                matches = LocalTagEditor.rankMatches(query, found) { "${it.title} ${it.artist} ${it.album.orEmpty()}" }
+                                    .take(10)
                                 searching = false
                             }
                         },
                         enabled = !searching,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (searching) "Searching…" else "Find tags online") }
+                    if (completing) {
+                        Text("Filling in year, genre, numbers and lyrics…", style = MaterialTheme.typography.bodySmall)
+                    }
                     matches?.let { found ->
                         if (found.isEmpty()) Text("No match found. Try fixing the title first.", style = MaterialTheme.typography.bodySmall)
                         else Text("Pick the right one, check the fields, then Save:", style = MaterialTheme.typography.bodySmall)
@@ -259,7 +295,7 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                             linking = true
                             scope.launch {
                                 YtMusicRepository.trackLinks(id).fold(
-                                    onSuccess = { fillFrom(it, tags ?: current) },
+                                    onSuccess = { fillFrom(TagMatch.of(it).copy(youtubeId = id), tags ?: current) },
                                     onFailure = { Toast.makeText(context, "Couldn't read that link", Toast.LENGTH_SHORT).show() },
                                 )
                                 linking = false
@@ -274,18 +310,8 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                         onClick = {
                             findingLyrics = true
                             scope.launch {
-                                val now = tags ?: current
-                                val lookup = song.copy(
-                                    videoId = LocalTagEditor.videoIdOf(now.youtubeUrl) ?: song.videoId,
-                                    title = now.title.ifBlank { song.title },
-                                    artist = now.artist.ifBlank { song.artist },
-                                    albumName = now.album.ifBlank { null },
-                                )
-                                val found = LyricsTag.forTrack(lookup)
-                                if (found == null) {
+                                if (!fetchLyrics(tags ?: current)) {
                                     Toast.makeText(context, "No lyrics found (check that lyrics sources are on in Settings)", Toast.LENGTH_LONG).show()
-                                } else {
-                                    tags = (tags ?: now).copy(lyrics = found.plain)
                                 }
                                 findingLyrics = false
                             }
@@ -312,20 +338,20 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
 }
 
 @Composable
-private fun MatchRow(song: Song, onPick: () -> Unit) {
+private fun MatchRow(match: TagMatch, onPick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onPick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
-            song.thumbnailUrl, null, contentScale = ContentScale.Crop,
+            match.artworkUrl, null, contentScale = ContentScale.Crop,
             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(match.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(song.artist, song.albumName, song.durationText).joinToString(" • "),
+                listOfNotNull(match.source.label, match.artist, match.album, match.year, match.durationText).joinToString(" • "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

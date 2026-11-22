@@ -115,7 +115,10 @@ class PlayerDock {
     // and every one of those invalidated the page's whole window behind the
     // player: a full redraw, liquid glass and all, for a cover that hadn't
     // changed.
-    private val coversMiniArtState = derivedStateOf { attached && openFraction() > 0f }
+    // A hair above zero, not zero: a sheet that settles a pixel short of
+    // closed would otherwise leave the player's still cover lying over the
+    // mini player for good, hiding a music video playing underneath it.
+    private val coversMiniArtState = derivedStateOf { attached && openFraction() > 0.01f }
 }
 
 /** The [PlayerDock] around the player, if its host has a mini player to dock into. */

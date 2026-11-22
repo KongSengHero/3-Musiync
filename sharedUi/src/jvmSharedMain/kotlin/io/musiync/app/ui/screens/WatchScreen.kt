@@ -379,6 +379,10 @@ fun WatchScreen(
                         subscribed = want
                         scope.launch { if (!actions.channel.subscribe(channelId, want)) subscribed = !want }
                     },
+                    onChannel = { id, title ->
+                        collapse()
+                        actions.channel.onChannel(id, title)
+                    },
                 )
             }
             val open = panel
@@ -693,6 +697,8 @@ private fun Details(
     onOpen: (Panel) -> Unit,
     onRate: (Boolean?) -> Unit,
     onSubscribe: () -> Unit,
+    /** A channel opened from the page: the page minimizes first, so the channel isn't under it. */
+    onChannel: (channelId: String, title: String) -> Unit,
 ) {
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     val owner = info.owner
@@ -728,7 +734,7 @@ private fun Details(
                     AsyncImage(
                         owner?.avatarUrl, null, contentScale = ContentScale.Crop,
                         modifier = Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { owner?.channelId?.let { id -> actions.channel.onChannel(id, owner.name) } },
+                            .clickable { owner?.channelId?.let { id -> onChannel(id, owner.name) } },
                     )
                     WatchSubscribe(subscribed == true, onSubscribe)
                     Spacer(Modifier.weight(1f))
@@ -776,7 +782,7 @@ private fun Details(
                     isLive = video.isLive,
                     onClick = { actions.channel.onVideo(video) },
                     onLongPress = { actions.channel.onVideoMore(video) },
-                    onChannelClick = video.channelId?.let { id -> { actions.channel.onChannel(id, video.channel) } },
+                    onChannelClick = video.channelId?.let { id -> { onChannel(id, video.channel) } },
                 )
             }
             // Reached the end of what is loaded: the next page, as YouTube does on scroll.
@@ -1116,11 +1122,14 @@ private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, seekMs: (
         if (loaded == null) { Loading(); return }
         val (listState, paged) = rememberPaged(loaded) { actions.comments(it) }
         val shown = paged.value
+        val nested = remember(shown.comments, openThread.author) {
+            io.musiync.app.data.innertube.nestedReplies(shown.comments, openThread.author.trim().let { if (it.startsWith("@")) it else "@$it" })
+        }
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "parent") { CommentRow(openThread, seekMs, onReplies = null, line = ThreadLine.PARENT) }
             itemsIndexed(shown.comments, key = { i, c -> "r:$i:${c.commentId}" }) { i, reply ->
                 val last = i == shown.comments.lastIndex && shown.continuation == null
-                CommentRow(reply, seekMs, onReplies = null, line = if (last) ThreadLine.LAST_REPLY else ThreadLine.REPLY)
+                CommentRow(reply, seekMs, onReplies = null, line = if (last) ThreadLine.LAST_REPLY else ThreadLine.REPLY, nested = i in nested)
             }
             if (shown.loading) item(key = "more") { Loading() }
         }
@@ -1176,8 +1185,18 @@ private val ParentAvatar = 24.dp
 private val ReplyAvatar = 20.dp
 private val ReplyIndent = 30.dp
 
+/** How much further in a reply to a reply sits. */
+private val NestedIndent = 28.dp
+
 @Composable
-private fun CommentRow(comment: Comment, seekMs: (Long) -> Unit, onReplies: (() -> Unit)?, line: ThreadLine = ThreadLine.NONE) {
+private fun CommentRow(
+    comment: Comment,
+    seekMs: (Long) -> Unit,
+    onReplies: (() -> Unit)?,
+    line: ThreadLine = ThreadLine.NONE,
+    /** A reply to another reply: one level further in. */
+    nested: Boolean = false,
+) {
     val on = MaterialTheme.colorScheme.onSurface
     val dim = on.copy(alpha = 0.6f)
     val lineColor = on.copy(alpha = 0.25f)
@@ -1196,7 +1215,7 @@ private fun CommentRow(comment: Comment, seekMs: (Long) -> Unit, onReplies: (() 
                     ThreadLine.PARENT -> drawLine(lineColor, Offset(parentX, (14.dp + ParentAvatar + 4.dp).toPx()), Offset(parentX, size.height), stroke)
                     ThreadLine.REPLY, ThreadLine.LAST_REPLY -> {
                         val avatarMid = (14.dp + ReplyAvatar / 2).toPx()
-                        val avatarLeft = (ThreadStart + ReplyIndent).toPx()
+                        val avatarLeft = (ThreadStart + ReplyIndent + if (nested) NestedIndent else 0.dp).toPx()
                         val path = Path().apply {
                             moveTo(parentX, 0f)
                             lineTo(parentX, avatarMid - curve)
@@ -1221,7 +1240,7 @@ private fun CommentRow(comment: Comment, seekMs: (Long) -> Unit, onReplies: (() 
     ) {
     Row(
         Modifier.fillMaxWidth()
-            .padding(start = ThreadStart + if (reply) ReplyIndent else 0.dp, end = 4.dp, top = 14.dp, bottom = if (hasReplies) 4.dp else 10.dp),
+            .padding(start = ThreadStart + (if (reply) ReplyIndent else 0.dp) + (if (nested) NestedIndent else 0.dp), end = 4.dp, top = 14.dp, bottom = if (hasReplies) 4.dp else 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AsyncImage(comment.avatarUrl, null, contentScale = ContentScale.Crop,

@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.musiync.app.data.FolderCovers
 import io.musiync.app.data.LocalTagEditor
 import io.musiync.app.data.LocalTags
 import io.musiync.app.data.model.Song
@@ -65,6 +66,9 @@ fun BatchTagEditorSheet(songs: List<Song>, onDismiss: () -> Unit, onSaved: () ->
     var edits by remember(songs) { mutableStateOf(LocalTags()) }
     var numberTracks by remember { mutableStateOf(false) }
     var cover by remember { mutableStateOf<ByteArray?>(null) }
+    // Covers found in a folder of images (Musicolet's .thumbnail and the like), by song id.
+    var folderCovers by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
+    var folderImages by remember { mutableIntStateOf(-1) }
     var done by remember { mutableIntStateOf(-1) }
     val saving = done >= 0
 
@@ -90,7 +94,12 @@ fun BatchTagEditorSheet(songs: List<Song>, onDismiss: () -> Unit, onSaved: () ->
                         comment = pick(edits.comment, own.comment),
                         track = if (numberTracks) (index + 1).toString() else own.track,
                     )
-                    if (LocalTagEditor.write(context, song, merged, cover) !is LocalTagEditor.Outcome.Saved) failed++
+                    val ownCover = folderCovers[song.videoId]?.let { uri ->
+                        withContext(Dispatchers.IO) {
+                            runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                        }
+                    }
+                    if (LocalTagEditor.write(context, song, merged, ownCover ?: cover) !is LocalTagEditor.Outcome.Saved) failed++
                 }
                 done = index + 1
             }
@@ -115,6 +124,16 @@ fun BatchTagEditorSheet(songs: List<Song>, onDismiss: () -> Unit, onSaved: () ->
             cover = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             }
+        }
+    }
+
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        tree ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val images = withContext(Dispatchers.IO) { FolderCovers.list(context, tree) }
+            val matched = FolderCovers.match(songs, images.keys)
+            folderImages = images.size
+            folderCovers = matched.mapValues { (_, name) -> images.getValue(name) }
         }
     }
 
@@ -143,6 +162,20 @@ fun BatchTagEditorSheet(songs: List<Song>, onDismiss: () -> Unit, onSaved: () ->
                     }
                     if (cover != null) TextButton(onClick = { cover = null }) { Text("Keep each file's cover") }
                 }
+            }
+            OutlinedButton(onClick = { pickFolder.launch(null) }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text("Covers from a folder (e.g. Musicolet's .thumbnail)")
+            }
+            if (folderImages >= 0) {
+                Text(
+                    if (folderCovers.isEmpty()) {
+                        "None of the $folderImages images there are named after these songs, their titles or albums."
+                    } else {
+                        "Found a cover for ${folderCovers.size} of ${songs.size} songs. Those get their own cover on Save."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             TagField("Artist", edits.artist) { edits = edits.copy(artist = it) }
             TagField("Album", edits.album) { edits = edits.copy(album = it) }

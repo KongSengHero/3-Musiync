@@ -79,6 +79,29 @@ data class Comment(
     val repliesToken: String?,
 )
 
+/**
+ * Which of a thread's [replies] answer another reply rather than the top
+ * comment, by index. YouTube lists every reply flat and marks a reply to a
+ * reply by opening it with that reply's author ("@name ..."); those are drawn
+ * one level further in. A reply to one of those stays at that same level, so
+ * a thread is never more than two levels deep.
+ */
+fun nestedReplies(replies: List<Comment>, parentAuthor: String): Set<Int> {
+    val out = HashSet<Int>()
+    val seen = HashSet<String>()
+    replies.forEachIndexed { i, reply ->
+        val text = reply.text.trimStart()
+        val mentioned = seen.firstOrNull { author ->
+            author.isNotBlank() && !author.equals(parentAuthor, ignoreCase = true) &&
+                text.startsWith(author, ignoreCase = true) &&
+                (text.length == author.length || !text[author.length].let { it.isLetterOrDigit() || it == '_' || it == '.' || it == '-' })
+        }
+        if (mentioned != null) out += i
+        seen += reply.author.trim().let { if (it.startsWith("@")) it else "@$it" }
+    }
+    return out
+}
+
 data class CommentsPage(
     /** "176,327" */
     val countText: String?,

@@ -65,7 +65,15 @@ object AppUpdateChecker {
     @Volatile
     private var downloadCancelled = false
 
+    /**
+     * Off until Musiync publishes releases of its own. The feed below is
+     * BitChord's, the app this one grew out of: its "update" is a different
+     * app, and installing it over Musiync would replace it.
+     */
+    private const val ENABLED = false
+
     suspend fun check() = withContext(Dispatchers.IO) {
+        if (!ENABLED) return@withContext
         runCatching {
             val request = Request.Builder().url(LATEST_RELEASE_URL).build()
             val body = Http.client.newCall(request).execute().use { response ->
