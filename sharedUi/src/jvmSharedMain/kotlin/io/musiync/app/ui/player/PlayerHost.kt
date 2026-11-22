@@ -36,6 +36,12 @@ interface PlayerHost {
     /** A Canvas already settled for [song], without a lookup. */
     fun cachedCanvas(song: Song): CanvasArtwork?
 
+    /** Lyrics the listener pasted in for [videoId] themselves; null for none. Blocking file read. */
+    fun ownLyrics(videoId: String): String? = null
+
+    /** Saves the listener's own lyrics for [videoId]; null or blank removes them. */
+    fun saveOwnLyrics(videoId: String, text: String?) = Unit
+
     /** Looks a Canvas up for [song]; null is the normal answer. */
     suspend fun canvasFor(song: Song): CanvasArtwork?
 

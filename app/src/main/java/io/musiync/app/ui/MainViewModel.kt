@@ -37,6 +37,8 @@ import io.musiync.app.data.spotify.SpotifyImporter
 import io.musiync.app.data.spotify.SpotifyLibrary
 import io.musiync.app.data.spotify.SpotifyTrack
 import io.musiync.app.data.lyrics.EmbeddedLyrics
+import io.musiync.app.data.lyrics.MyLyrics
+import io.musiync.app.data.lyrics.lyricLinesOf
 import io.musiync.app.data.lyrics.LyricLine
 import io.musiync.app.data.lyrics.LyricsRepository
 import io.musiync.app.data.lyrics.LyricsSource
@@ -341,6 +343,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lyricsChecked: StateFlow<Boolean> = _lyricsChecked.asStateFlow()
 
     private var lyricsJob: Job? = null
+
+    /** The last [loadLyrics] asked for, run again when the listener's own lyrics change. */
+    private var lastLyricsCall: (() -> Unit)? = null
     private val manualLyricsJobs = mutableMapOf<LyricsSource, Job>()
 
     private val _lyricsProviderStates = MutableStateFlow(
@@ -395,9 +400,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             emptySet()
         }
+        lastLyricsCall = { loadLyrics(videoId, title, artist, durationMs, album, localUri) }
+        // The listener's own lyrics for the track are part of what was loaded, so a paste reloads it.
         val key = lyricsLookupKey(
             videoId, sources, AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,
-        )
+        ) + MyLyrics.revision.value
         if (lyricsFor == key) return
         // The duration lands a beat after the track, and a database match needs
         // it. Turned away here rather than inside the job below: claiming the
@@ -429,6 +436,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _lyricsChecked.value = false
         lyricsJob = viewModelScope.launch {
+            // Lyrics the listener pasted in themselves come before everything else.
+            withContext(Dispatchers.IO) { MyLyrics.read(videoId) }?.let(::lyricLinesOf)?.takeIf { it.isNotEmpty() }?.let { own ->
+                _lyrics.value = own
+                _lyricsSource.value = null
+                _lyricsChecked.value = true
+                return@launch
+            }
             // The file first, and without the duration gate below: a length is
             // only needed to *match* a track against a stranger's database, and
             // nothing is being matched here — these lyrics were written into
@@ -1486,6 +1500,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!libraryStale) return
         libraryStale = false
         if (_library.value is UiState.Success) refresh(Feed.LIBRARY)
+    }
+
+    init {
+        // A paste or a removal in the lyrics drawer: read the playing track's lyrics again.
+        viewModelScope.launch { MyLyrics.revision.drop(1).collect { lastLyricsCall?.invoke() } }
     }
 
     init {

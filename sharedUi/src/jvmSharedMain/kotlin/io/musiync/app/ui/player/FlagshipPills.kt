@@ -56,6 +56,8 @@ internal fun FlagshipPills(
     onToggleQueue: () -> Unit,
     onOpenOutput: () -> Unit,
     onOpenMembers: () -> Unit,
+    /** Starts or joins a Listen Together party; in one, the left pill is the way in instead. */
+    onListenTogether: () -> Unit,
 ) {
     val badge = rememberPartyBadge()
     val outputName = rememberAudioOutputName(accountName)
@@ -115,6 +117,14 @@ internal fun FlagshipPills(
                 lit = queueOpen,
                 onClick = onToggleQueue,
             )
+            if (!badge.inParty) {
+                PageHalf(
+                    icon = Icons.Rounded.Groups,
+                    description = "Listen Together",
+                    lit = false,
+                    onClick = onListenTogether,
+                )
+            }
         }
     }
 }

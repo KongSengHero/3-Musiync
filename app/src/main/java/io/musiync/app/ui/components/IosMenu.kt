@@ -124,7 +124,8 @@ data class IosMenuColors(
 
 private val DarkMenu = IosMenuColors(
     dark = true,
-    fill = Color(0xFF1C1C1E),
+    // A shade under iOS's 1C1C1E: over a bright page the frost read washed out.
+    fill = Color(0xFF141416),
     rim = Color.White.copy(alpha = 0.10f),
     // Below full strength for [additiveChrome], which both panels draw their
     // rows through here: solid white would stay solid white under it.
@@ -142,7 +143,7 @@ private val PlainDarkMenu = DarkMenu.copy(
 
 private val LightMenu = IosMenuColors(
     dark = false,
-    fill = Color(0xFFF6F6F7),
+    fill = Color(0xFFEDEDF0),
     rim = Color.Black.copy(alpha = 0.06f),
     label = Color(0xFF1A1A1A),
     secondaryLabel = Color(0xFF1A1A1A).copy(alpha = 0.55f),
@@ -205,7 +206,7 @@ fun Modifier.iosMenuPanel(
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
         // Thinner on a dark panel while its rows are blended, which takes them
         // further into the colour behind; plain rows want the denser slab back.
-        colors.fill.copy(alpha = if (!colors.dark) 0.72f else if (plain) 0.80f else 0.60f)
+        colors.fill.copy(alpha = if (!colors.dark) 0.78f else if (plain) 0.86f else 0.72f)
     } else {
         colors.fill
     }

@@ -62,6 +62,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
         PlayerPlatform.install(AndroidPlayerHost(this))
+        io.musiync.app.data.lyrics.MyLyrics.init(this)
         io.musiync.app.ui.AppUi.install(io.musiync.app.ui.AndroidAppUiHost)
         // The shared data layer (lyrics, the YouTube Music client) logs to
         // logcat on debug builds only, as the app's own DebugLog always has.

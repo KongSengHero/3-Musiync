@@ -56,6 +56,10 @@ import kotlin.math.roundToInt
  */
 class AndroidPlayerHost(context: Context) : PlayerHost {
     private val app = context.applicationContext
+
+    override fun ownLyrics(videoId: String): String? = io.musiync.app.data.lyrics.MyLyrics.read(videoId)
+
+    override fun saveOwnLyrics(videoId: String, text: String?) = io.musiync.app.data.lyrics.MyLyrics.write(videoId, text)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
 

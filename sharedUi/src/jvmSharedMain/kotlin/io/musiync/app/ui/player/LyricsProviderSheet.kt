@@ -16,6 +16,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalUriHandler
+import io.musiync.app.data.model.Song
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -59,7 +68,10 @@ internal fun LyricsProviderSheet(
     onSelect: (LyricsSource) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The playing track, for the listener's own lyrics; null leaves that row out. */
+    song: Song? = null,
 ) {
+    var editingOwn by remember { mutableStateOf(false) }
     val savedOrder by PlayerSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val sources = remember(savedOrder) { LyricsSource.ordered(savedOrder) }
     var requestedSource by remember { mutableStateOf<LyricsSource?>(null) }
@@ -69,10 +81,14 @@ internal fun LyricsProviderSheet(
 
     PlayerDrawer(
         hazeState = hazeState,
-        title = stringResource(Res.string.choose_lyrics_provider),
+        title = if (editingOwn) "Your own lyrics" else stringResource(Res.string.choose_lyrics_provider),
         onDismiss = onDismiss,
         modifier = modifier,
     ) {
+        if (editingOwn && song != null) {
+            OwnLyricsEditor(song, onDone = { editingOwn = false; onDismiss() }, onBack = { editingOwn = false })
+            return@PlayerDrawer
+        }
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -89,6 +105,83 @@ internal fun LyricsProviderSheet(
                         if (wasFound) onDismiss()
                     },
                 )
+            }
+            if (song != null) OwnLyricsRow(song) { editingOwn = true }
+        }
+    }
+}
+
+/** The last row: lyrics pasted in by hand, for a song none of the providers has. */
+@Composable
+private fun OwnLyricsRow(song: Song, onClick: () -> Unit) {
+    val saved = remember(song.videoId) { PlayerPlatform.host.ownLyrics(song.videoId) != null }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ROW_SHAPE)
+            .background(Color.White.copy(alpha = 0.05f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Edit, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Your own lyrics", style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f))
+            Text(
+                if (saved) "Saved on this phone. Tap to edit" else "Search the web, copy, paste them here",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.5f),
+            )
+        }
+    }
+}
+
+/**
+ * Paste box for [song]'s lyrics: a button opens a web search for them, the
+ * words go in the box (plain text, or LRC with timestamps to sync), and Save
+ * keeps them on this phone, shown ahead of every provider from then on.
+ */
+@Composable
+private fun OwnLyricsEditor(song: Song, onDone: () -> Unit, onBack: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    val initial = remember(song.videoId) { PlayerPlatform.host.ownLyrics(song.videoId).orEmpty() }
+    var text by remember(song.videoId) { mutableStateOf(initial) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = {
+                val query = java.net.URLEncoder.encode("${song.title} ${song.artist} lyrics", "UTF-8")
+                runCatching { uriHandler.openUri("https://www.google.com/search?q=$query") }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Search the web for these lyrics", color = Color.White) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("Paste the lyrics here. Lines with [mm:ss.xx] times will sync.", color = Color.White.copy(alpha = 0.45f)) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color.White.copy(alpha = 0.6f),
+                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                cursorColor = Color.White,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 360.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onBack) { Text("Back", color = Color.White.copy(alpha = 0.8f)) }
+            Spacer(Modifier.weight(1f))
+            if (initial.isNotBlank()) {
+                TextButton(onClick = { PlayerPlatform.host.saveOwnLyrics(song.videoId, null); onDone() }) {
+                    Text("Remove", color = Color(0xFFFF6B6B))
+                }
+            }
+            Button(onClick = { PlayerPlatform.host.saveOwnLyrics(song.videoId, text); onDone() }, enabled = text.isNotBlank()) {
+                Text("Save")
             }
         }
     }

@@ -73,7 +73,8 @@ object EmbeddedLyrics {
                 ?: return@withContext null
             // The same last pass the network sources get, so a downloaded track
             // and a streamed one draw their backing vocals the same way.
-            LrcLib.parseLrc(raw).takeIf { lines -> lines.any { it.text.isNotBlank() } }
+            // Plain words count too: a lyrics tag set by hand often has no timestamps.
+            lyricLinesOf(raw).takeIf { lines -> lines.any { it.text.isNotBlank() } }
                 ?.withBackgroundVocals()
         }
 

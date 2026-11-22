@@ -1686,6 +1686,7 @@ fun NowPlayingScreen(
                 onToggleQueue = toggleQueue,
                 onOpenOutput = openAudioOutput,
                 onOpenMembers = openListenTogetherMembers,
+                onListenTogether = onListenTogether,
             )
             Spacer(Modifier.height(18.dp + 20.dp - 6.dp))
             return@flagship
@@ -1745,6 +1746,7 @@ fun NowPlayingScreen(
                 states = lyricsProviderStates,
                 onSelect = onSelectLyricsProvider,
                 onDismiss = { showLyricsProviders = false },
+                song = song,
             )
         }
         if (showAudioPipeline) {
