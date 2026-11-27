@@ -42,6 +42,31 @@ data class WatchAttribute(val title: String, val subtitle: String?, val imageUrl
 /** One such row: its heading ("Music", "People mentioned") and cards. */
 data class WatchAttributeSection(val title: String, val subtitle: String?, val items: List<WatchAttribute>)
 
+/** A link under the channel in the description: Apple Music, Instagram, a website. */
+data class WatchLink(val title: String, val url: String, val iconUrl: String?)
+
+/** The channel block at the foot of the description, with its own links. */
+data class WatchDescriptionChannel(
+    val channelId: String?,
+    val name: String,
+    val avatarUrl: String?,
+    val subscribersText: String?,
+    val links: List<WatchLink>,
+)
+
+/** A playlist, video or link the channel featured in the description. */
+data class WatchDescriptionCard(
+    val title: String,
+    val subtitle: String?,
+    val thumbnailUrl: String?,
+    /** The count on a playlist, or a video's length. */
+    val badge: String?,
+    val videoId: String?,
+    val playlistId: String?,
+    /** For a plain link card: where it goes. */
+    val url: String?,
+)
+
 /** What youtube.com's watch page holds besides the picture. */
 data class WatchInfo(
     val title: String,
@@ -63,6 +88,8 @@ data class WatchInfo(
     val playlist: WatchPlaylist?,
     val chapters: List<WatchChapter> = emptyList(),
     val attributeSections: List<WatchAttributeSection> = emptyList(),
+    val descriptionChannel: WatchDescriptionChannel? = null,
+    val descriptionCards: List<WatchDescriptionCard> = emptyList(),
 )
 
 data class Comment(
@@ -80,27 +107,34 @@ data class Comment(
 )
 
 /**
- * Which of a thread's [replies] answer another reply rather than the top
- * comment, by index. YouTube lists every reply flat and marks a reply to a
- * reply by opening it with that reply's author ("@name ..."); those are drawn
- * one level further in. A reply to one of those stays at that same level, so
- * a thread is never more than two levels deep.
+ * Who each of a thread's [replies] answers, by index: the earlier reply it is
+ * under, or -1 for the top comment. YouTube lists every reply flat and marks a
+ * reply to a reply by opening it with that reply's author ("@name ..."); it is
+ * hung under that author's latest reply before it. A mention of the top
+ * comment's author, or of nobody who replied earlier, answers the top comment.
  */
-fun nestedReplies(replies: List<Comment>, parentAuthor: String): Set<Int> {
-    val out = HashSet<Int>()
-    val seen = HashSet<String>()
-    replies.forEachIndexed { i, reply ->
-        val text = reply.text.trimStart()
-        val mentioned = seen.firstOrNull { author ->
-            author.isNotBlank() && !author.equals(parentAuthor, ignoreCase = true) &&
+fun replyParents(replies: List<Comment>, parentAuthor: String): IntArray {
+    val latestBy = HashMap<String, Int>()
+    return IntArray(replies.size) { i ->
+        val text = replies[i].text.trimStart()
+        val parent = latestBy.entries.filter { (author, _) ->
+            !author.equals(parentAuthor, ignoreCase = true) &&
                 text.startsWith(author, ignoreCase = true) &&
                 (text.length == author.length || !text[author.length].let { it.isLetterOrDigit() || it == '_' || it == '.' || it == '-' })
-        }
-        if (mentioned != null) out += i
-        seen += reply.author.trim().let { if (it.startsWith("@")) it else "@$it" }
+        }.maxByOrNull { it.key.length }?.value ?: -1
+        latestBy[handle(replies[i].author)] = i
+        parent
     }
-    return out
 }
+
+/** How deep each reply sits under the top comment: 1 for a direct reply, 2 for a reply to one of those, and so on. */
+fun replyDepths(parents: IntArray): IntArray {
+    val depths = IntArray(parents.size)
+    parents.forEachIndexed { i, p -> depths[i] = if (p < 0) 1 else depths[p] + 1 }
+    return depths
+}
+
+private fun handle(author: String) = author.trim().let { if (it.startsWith("@")) it.lowercase() else "@${it.lowercase()}" }
 
 data class CommentsPage(
     /** "176,327" */
@@ -151,8 +185,90 @@ object YouTubeWatchParser {
             relatedToken = related?.let(::tokenIn),
             playlist = results?.obj("playlist")?.obj("playlist")?.let(::playlist),
             chapters = chapters(response),
-            attributeSections = findAll(response, "videoAttributesSectionViewModel").mapNotNull(::attributeSection),
+            attributeSections = findAll(response, "videoAttributesSectionViewModel").mapNotNull(::attributeSection) +
+                findAll(response, "horizontalCardListRenderer").mapNotNull(::cardListSection),
+            descriptionChannel = findAll(response, "videoDescriptionInfocardsSectionRenderer").firstOrNull()?.let(::descriptionChannel),
+            descriptionCards = findAll(response, "videoDescriptionInfocardsSectionRenderer").firstOrNull()
+                ?.arr("infocards").orEmpty().mapNotNull { it.obj("compactInfocardRenderer")?.obj("content")?.let(::descriptionCard) },
         )
+    }
+
+    /** "Music · 1 song" and the like: a card list under the description. */
+    private fun cardListSection(o: JsonObject): WatchAttributeSection? {
+        val header = o.obj("header")?.obj("richListHeaderRenderer")
+        val title = text(header?.get("title")) ?: return null
+        val items = o.arr("cards").mapNotNull { card ->
+            val a = card.obj("videoAttributeViewModel") ?: return@mapNotNull null
+            WatchAttribute(
+                title = a.str("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+                subtitle = a.str("subtitle")?.takeIf { it.isNotBlank() },
+                imageUrl = a.obj("image")?.arr("sources")?.firstOrNull()?.obj()?.str("url"),
+            )
+        }
+        if (items.isEmpty()) return null
+        return WatchAttributeSection(title, text(header?.get("subtitle")), items)
+    }
+
+    private fun descriptionChannel(o: JsonObject): WatchDescriptionChannel? {
+        val name = text(o["sectionTitle"]) ?: return null
+        val links = o.arr("creatorCustomUrlButtons").mapNotNull { b ->
+            val vm = b.obj("buttonViewModel") ?: return@mapNotNull null
+            val url = vm.obj("onTap")?.obj("innertubeCommand")?.obj("urlEndpoint")?.str("url") ?: return@mapNotNull null
+            WatchLink(vm.str("title") ?: return@mapNotNull null, unwrapRedirect(url), vm.obj("iconImage")?.str("url"))
+        }
+        return WatchDescriptionChannel(
+            channelId = o["channelEndpoint"]?.let(::channelIdIn),
+            name = name,
+            avatarUrl = largestThumb(o["channelAvatar"]),
+            subscribersText = text(o["sectionSubtitle"]),
+            links = links,
+        )
+    }
+
+    private fun descriptionCard(content: JsonObject): WatchDescriptionCard? {
+        content.obj("structuredDescriptionVideoLockupRenderer")?.let { v ->
+            val watch = v.obj("navigationEndpoint")?.obj("watchEndpoint")
+            return WatchDescriptionCard(
+                title = text(v["title"]) ?: return null,
+                subtitle = listOfNotNull(text(v["shortBylineText"]), text(v["metadataDetails"])).joinToString("\n").ifBlank { null },
+                thumbnailUrl = largestThumb(v["thumbnail"]),
+                badge = text(v["lengthText"]),
+                videoId = watch?.str("videoId") ?: return null,
+                playlistId = null,
+                url = null,
+            )
+        }
+        content.obj("structuredDescriptionPlaylistLockupRenderer")?.let { pl ->
+            val watch = pl.obj("navigationEndpoint")?.obj("watchEndpoint")
+            return WatchDescriptionCard(
+                title = text(pl["title"]) ?: return null,
+                subtitle = text(pl["shortBylineText"]),
+                thumbnailUrl = largestThumb(pl["thumbnail"]),
+                badge = text(pl["videoCountShortText"]),
+                videoId = watch?.str("videoId"),
+                playlistId = watch?.str("playlistId") ?: return null,
+                url = null,
+            )
+        }
+        content.obj("mediaLockupRenderer")?.let { m ->
+            return WatchDescriptionCard(
+                title = text(m["title"]) ?: return null,
+                subtitle = text(m["subtitle"]),
+                thumbnailUrl = largestThumb(m["thumbnailDetails"]),
+                badge = null,
+                videoId = null,
+                playlistId = null,
+                url = m.obj("endpoint")?.obj("urlEndpoint")?.str("url")?.let(::unwrapRedirect) ?: return null,
+            )
+        }
+        return null
+    }
+
+    /** youtube.com/redirect?...&q=<real url> as the real url. */
+    internal fun unwrapRedirect(url: String): String {
+        if (!url.contains("youtube.com/redirect")) return url
+        val q = url.substringAfter("?").split("&").firstOrNull { it.startsWith("q=") }?.removePrefix("q=") ?: return url
+        return java.net.URLDecoder.decode(q, "UTF-8")
     }
 
     /** The description's chapters: the marker list, else the player bar's chapter markers. */

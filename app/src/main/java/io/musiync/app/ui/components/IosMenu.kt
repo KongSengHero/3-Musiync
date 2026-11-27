@@ -473,10 +473,14 @@ fun <T : Any> IosMenuPopover(
         }
     }
     // The rows scroll first; a pull down once they are at the top moves the sheet.
+    // A drag that scrolled the rows may not also pull the sheet, and a flick
+    // through the rows never closes it: only where the pull ends does.
     val sheetScroll = remember {
         object : NestedScrollConnection {
+            var scrolled = false
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragPx > 0f) {
+                if (available.y < 0f && dragPx > 0f && source == NestedScrollSource.UserInput) {
                     val used = maxOf(available.y, -dragPx)
                     dragPx += used
                     return Offset(0f, used)
@@ -485,7 +489,9 @@ fun <T : Any> IosMenuPopover(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y != 0f) scrolled = true
+                if (available.y > 0f && !scrolled) {
                     dragPx += available.y
                     return Offset(0f, available.y)
                 }
@@ -493,8 +499,9 @@ fun <T : Any> IosMenuPopover(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                scrolled = false
                 if (dragPx > 0f) {
-                    settle(available.y)
+                    settle(0f)
                     return available
                 }
                 return Velocity.Zero
@@ -525,7 +532,7 @@ fun <T : Any> IosMenuPopover(
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(top = with(density) { insets.getTop(this).toDp() } + 48.dp)
+                .padding(top = with(density) { insets.getTop(this).toDp() } + 8.dp)
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .onSizeChanged { sheetHeight = it.height }

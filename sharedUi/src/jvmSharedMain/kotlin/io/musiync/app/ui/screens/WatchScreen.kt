@@ -122,6 +122,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -322,7 +326,9 @@ fun WatchScreen(
         return
     }
 
-    Column(
+    // The video's height: where a panel sits until it is pulled up over the picture.
+    var videoHeight by remember { mutableIntStateOf(0) }
+    Box(
         Modifier.fillMaxSize()
             .graphicsLayer {
                 // Down: the page goes with the finger, shrinking a little toward the mini player.
@@ -338,12 +344,14 @@ fun WatchScreen(
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
+    val shown = info
+    Column(Modifier.fillMaxSize()) {
         VideoArea(
             videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
             onCollapse = { collapse() }, onSettings = { panel = Panel.SETTINGS },
             onChapters = { panel = Panel.DESCRIPTION },
             onPull = onPull, onPullEnd = onPullEnd,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).zIndex(1f).graphicsLayer {
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).zIndex(1f).onSizeChanged { videoHeight = it.height }.graphicsLayer {
                 // Up: the picture grows toward full screen.
                 val up = (-pull / swipe).coerceIn(0f, 1.5f)
                 scaleX = 1f + 0.08f * up
@@ -352,7 +360,6 @@ fun WatchScreen(
             },
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val shown = info
             when {
                 failed -> Retry { load() }
                 shown == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -386,24 +393,43 @@ fun WatchScreen(
                     },
                 )
             }
-            val open = panel
-            androidx.compose.animation.AnimatedVisibility(
-                visible = open != null && (shown != null || open == Panel.SETTINGS || open == Panel.QUEUE),
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                val close = { panel = null }
-                PanelFrame(onClose = close) {
-                    when (open) {
-                        Panel.DESCRIPTION -> shown?.let { DescriptionPanel(it, player, seekMs, close) }
-                        Panel.COMMENTS -> CommentsPanel(comments, actions, seekMs, close)
-                        Panel.QUEUE -> if (shown?.playlist != null) QueuePanel(shown, videoId, actions, close) else AppQueuePanel(player, close)
-                        Panel.SETTINGS -> SettingsPanel(player, close)
-                        null -> Unit
-                    }
+        }
+    }
+    // Over the whole page, so a panel can be pulled up across the picture to full height.
+    val open = panel
+    androidx.compose.animation.AnimatedVisibility(
+        visible = open != null && (shown != null || open == Panel.SETTINGS || open == Panel.QUEUE),
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+    ) {
+        val close = { panel = null }
+        PanelFrame(collapsedTop = videoHeight, onClose = close) {
+            when (open) {
+                Panel.DESCRIPTION -> shown?.let {
+                    DescriptionPanel(
+                        it, player, seekMs, actions.channel, subscribed,
+                        onSubscribe = {
+                            val channelId = it.owner?.channelId ?: it.descriptionChannel?.channelId
+                            if (channelId != null) {
+                                val want = subscribed != true
+                                subscribed = want
+                                scope.launch { if (!actions.channel.subscribe(channelId, want)) subscribed = !want }
+                            }
+                        },
+                        onChannel = { id, title ->
+                            collapse()
+                            actions.channel.onChannel(id, title)
+                        },
+                        onClose = close,
+                    )
                 }
+                Panel.COMMENTS -> CommentsPanel(comments, actions, player.durationMs, seekMs, close)
+                Panel.QUEUE -> if (shown?.playlist != null) QueuePanel(shown, videoId, actions, close) else AppQueuePanel(player, close)
+                Panel.SETTINGS -> SettingsPanel(player, close)
+                null -> Unit
             }
         }
+    }
     }
 }
 
@@ -859,68 +885,95 @@ private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, on
 }
 
 /**
- * The panel under the picture: a handle, then whatever was opened. Pulled
- * down — by the handle, or by a list already at its top — it closes.
+ * The panel under the picture: a handle, then whatever was opened. Its list
+ * always scrolls first. Dragged by the handle or header it moves: up over the
+ * picture to full height, or down to close. A pull down on a list already at
+ * its top closes it too, but only when that same drag did not scroll the list,
+ * and a flick never does: a hard swipe through the list stays in the list.
  */
 @Composable
-private fun PanelFrame(onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun PanelFrame(collapsedTop: Int, onClose: () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
-    var dragPx by remember { mutableFloatStateOf(0f) }
+    var expanded by remember { mutableStateOf(false) }
+    var drag by remember { mutableFloatStateOf(0f) }
     var height by remember { mutableIntStateOf(0) }
     val latestClose by rememberUpdatedState(onClose)
-    val settle: (Float) -> Unit = { velocity ->
-        if (dragPx > height * 0.25f || velocity > 1800f) {
+    val base = if (expanded) 0f else collapsedTop.toFloat()
+    val latestBase by rememberUpdatedState(base)
+    val latestCollapsed by rememberUpdatedState(collapsedTop)
+    // Where a drag ends decides it, never how fast the finger was going.
+    val settle: () -> Unit = {
+        val top = latestBase + drag
+        val collapsed = latestCollapsed.toFloat()
+        if (top > collapsed + (height - collapsed) * 0.25f) {
             latestClose()
         } else {
-            scope.launch { animate(dragPx, 0f) { value, _ -> dragPx = value } }
+            val nowExpanded = top < collapsed * 0.5f
+            val newBase = if (nowExpanded) 0f else collapsed
+            drag = top - newBase
+            expanded = nowExpanded
+            scope.launch { animate(drag, 0f) { value, _ -> drag = value } }
         }
     }
     val pull = remember {
         object : NestedScrollConnection {
+            /** This drag already scrolled the list, so it may not also move the panel. */
+            var scrolled = false
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragPx > 0f) {
-                    val used = maxOf(available.y, -dragPx)
-                    dragPx += used
+                if (available.y < 0f && drag > 0f && source == NestedScrollSource.UserInput) {
+                    val used = maxOf(available.y, -drag)
+                    drag += used
                     return Offset(0f, used)
                 }
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0f && source == NestedScrollSource.UserInput) {
-                    dragPx += available.y
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y != 0f) scrolled = true
+                if (available.y > 0f && !scrolled) {
+                    drag += available.y
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragPx > 0f) {
-                    settle(available.y)
+                scrolled = false
+                if (drag != 0f) {
+                    settle()
                     return available
                 }
                 return Velocity.Zero
             }
         }
     }
-    Column(
-        Modifier.fillMaxSize()
-            .onSizeChanged { height = it.height }
-            .graphicsLayer { translationY = dragPx }
-            .clip(AppCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .background(MaterialTheme.colorScheme.background)
-            .draggable(
-                state = rememberDraggableState { delta -> dragPx = (dragPx + delta).coerceAtLeast(0f) },
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity -> settle(velocity) },
-            )
-            .nestedScroll(pull),
+    Box(
+        Modifier.fillMaxSize().onSizeChanged { height = it.height }.layout { measurable, constraints ->
+            val top = (base + drag).toInt().coerceIn(0, constraints.maxHeight)
+            val panelHeight = constraints.maxHeight - top
+            val placeable = measurable.measure(constraints.copy(minHeight = panelHeight, maxHeight = panelHeight))
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, top) }
+        },
     ) {
-        Box(
-            Modifier.padding(top = 8.dp, bottom = 4.dp).align(Alignment.CenterHorizontally).width(36.dp).height(4.dp)
-                .clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)),
-        )
-        content()
+        Column(
+            Modifier.fillMaxSize()
+                .clip(AppCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(MaterialTheme.colorScheme.background)
+                .draggable(
+                    state = rememberDraggableState { delta -> drag = (drag + delta).coerceAtLeast(-base) },
+                    orientation = Orientation.Vertical,
+                    onDragStopped = { settle() },
+                )
+                .nestedScroll(pull),
+        ) {
+            Box(
+                Modifier.padding(top = 8.dp, bottom = 4.dp).align(Alignment.CenterHorizontally).width(36.dp).height(4.dp)
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)),
+            )
+            content()
+        }
     }
 }
 
@@ -986,7 +1039,17 @@ private fun CheckRow(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long) -> Unit, onClose: () -> Unit) {
+private fun DescriptionPanel(
+    info: WatchInfo,
+    player: WatchPlayer,
+    seekMs: (Long) -> Unit,
+    actions: ChannelActions,
+    subscribed: Boolean?,
+    onSubscribe: () -> Unit,
+    onChannel: (String, String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     var all by remember { mutableStateOf(false) }
     val on = MaterialTheme.colorScheme.onSurface
     val dim = on.copy(alpha = 0.6f)
@@ -1069,6 +1132,106 @@ private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long
                 }
             }
         }
+        info.descriptionChannel?.let { ch ->
+            item(key = "channel") {
+                Column(Modifier.padding(top = 28.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { ch.channelId?.let { onChannel(it, ch.name) } }
+                            .padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(ch.avatarUrl, null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(ch.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            ch.subscribersText?.let { Text(it, fontSize = 13.sp, color = dim) }
+                        }
+                        if (subscribed != null) WatchSubscribe(subscribed, onSubscribe)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = PAGE_GUTTER), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ch.channelId?.let { id ->
+                            item(key = "videos") { DescriptionChip("Videos", null) { onChannel(id, ch.name) } }
+                            item(key = "about") { DescriptionChip("About", null) { onChannel(id, ch.name) } }
+                        }
+                        items(ch.links, key = { "l:" + it.url }) { link ->
+                            DescriptionChip(link.title, link.iconUrl) { runCatching { uri.openUri(link.url) } }
+                        }
+                    }
+                }
+            }
+        }
+        if (info.descriptionCards.isNotEmpty()) {
+            items(info.descriptionCards, key = { "card:" + (it.videoId ?: "") + (it.playlistId ?: "") + (it.url ?: "") + it.title }) { card ->
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        val video = card.videoId?.let { id ->
+                            FeedVideo(id, card.title, info.descriptionChannel?.name.orEmpty(), null, card.thumbnailUrl, card.badge, null, null, false)
+                        }
+                        val playlistId = card.playlistId
+                        val url = card.url
+                        when {
+                            playlistId != null && video != null -> actions.onPlaylistVideo(video, playlistId)
+                            video != null -> actions.onVideo(video)
+                            url != null -> runCatching { uri.openUri(url) }
+                        }
+                    }.padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(AppCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        AsyncImage(card.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        card.badge?.let {
+                            Text(
+                                it, fontSize = 11.sp, color = Color.White,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(AppCornerShape(4.dp))
+                                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(card.title, fontSize = 15.sp, lineHeight = 19.sp, color = on, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        card.subtitle?.let { Text(it, fontSize = 12.sp, color = dim, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        }
+        item(key = "details") {
+            Column(Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 28.dp)) {
+                Text("Video details", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = on)
+                Spacer(Modifier.height(8.dp))
+                info.dateFull?.let { DetailLine(Icons.Rounded.CalendarToday, "Date", it) }
+                (info.viewsFull ?: info.viewsShort)?.let { DetailLine(Icons.Rounded.PlayCircleOutline, "Views", it.removeSuffix(" views")) }
+                info.likesText?.let { DetailLine(Icons.Outlined.ThumbUp, "Likes", it) }
+                info.attributeSections.firstOrNull { it.title == "Music" }?.let { music ->
+                    DetailLine(Icons.Rounded.MusicNote, "Music", music.subtitle ?: "${music.items.size} songs")
+                }
+            }
+        }
+    }
+}
+
+/** One outlined chip under the description's channel: its pages, then its own links. */
+@Composable
+private fun DescriptionChip(label: String, iconUrl: String?, onClick: () -> Unit) {
+    val on = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.clip(AppCornerShape(50)).border(1.dp, on.copy(alpha = 0.25f), AppCornerShape(50))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (iconUrl != null) AsyncImage(iconUrl, null, modifier = Modifier.size(18.dp))
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on)
+    }
+}
+
+@Composable
+private fun DetailLine(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
+    val on = MaterialTheme.colorScheme.onSurface
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = on.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 15.sp, color = on.copy(alpha = 0.8f), modifier = Modifier.weight(1f).padding(start = 14.dp))
+        Text(value, fontSize = 15.sp, color = on)
     }
 }
 
@@ -1092,8 +1255,9 @@ private fun rememberPaged(first: CommentsPage?, load: suspend (String) -> Commen
     LaunchedEffect(listState, first) {
         snapshotFlow {
             val layout = listState.layoutInfo
-            (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 3
-        }.collect { nearEnd ->
+            // The count rides along so a page that still leaves the end in view asks for the next.
+            ((layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 3) to state.value.comments.size
+        }.collect { (nearEnd, _) ->
             val now = state.value
             val token = now.continuation ?: return@collect
             if (!nearEnd || now.loading) return@collect
@@ -1107,145 +1271,309 @@ private fun rememberPaged(first: CommentsPage?, load: suspend (String) -> Commen
 
 private data class PagedComments(val comments: List<Comment>, val continuation: String?, val loading: Boolean)
 
-@Composable
-private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, seekMs: (Long) -> Unit, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var page by remember(first) { mutableStateOf(first) }
-    var sort by remember(first) { mutableStateOf(first?.sorts?.firstOrNull { it.selected }?.title ?: first?.sorts?.firstOrNull()?.title) }
-    var thread by remember { mutableStateOf<Comment?>(null) }
-    var repliesFirst by remember { mutableStateOf<CommentsPage?>(null) }
+private const val TIMED = "Timed"
+private const val OLDEST = "Oldest"
 
-    val openThread = thread
-    if (openThread != null) {
-        BackHandler { thread = null }
-        PanelHeader("Replies", onBack = { thread = null }, onClose = onClose)
-        val loaded = repliesFirst
-        if (loaded == null) { Loading(); return }
-        val (listState, paged) = rememberPaged(loaded) { actions.comments(it) }
-        val shown = paged.value
-        val nested = remember(shown.comments, openThread.author) {
-            io.musiync.app.data.innertube.nestedReplies(shown.comments, openThread.author.trim().let { if (it.startsWith("@")) it else "@$it" })
+/** YouTube has no oldest-first order: Newest is read for up to this many pages and turned round. */
+private const val OLDEST_PAGES = 25
+
+/** Timed filters the Top order as it pages; it stops looking after this many pages. */
+private const val TIMED_PAGES = 15
+
+/** One comment's replies, as far as they have been read. */
+private data class ReplyThread(val replies: List<Comment>, val continuation: String?, val loading: Boolean)
+
+/** A level-3 reply whose own replies opened in the side panel. */
+private data class DeepThread(val replies: List<Comment>, val children: List<List<Int>>, val anchor: Int)
+
+/** One line of a drawn thread. */
+private sealed interface ThreadItem {
+    val level: Int
+    val key: String
+}
+private data class CommentItem(val comment: Comment, override val level: Int, override val key: String) : ThreadItem
+private data class ButtonItem(val label: String, val down: Boolean, override val level: Int, override val key: String, val onClick: () -> Unit) : ThreadItem
+private data class LoadingItem(override val level: Int, override val key: String) : ThreadItem
+
+private fun repliesLabel(count: Int) = if (count == 1) "1 reply" else "$count replies"
+private fun repliesLabel(count: String) = if (count == "1") "1 reply" else "$count replies"
+
+private fun authorHandle(author: String) = author.trim().let { if (it.startsWith("@")) it else "@$it" }
+
+/** Whether [text] names a time inside the video, so the Timed filter keeps it. */
+private fun hasTime(text: String, durationMs: Long): Boolean =
+    RichPattern.findAll(text).any { m -> m.groups[4]?.value?.let { durationMs <= 0L || timeMs(it) <= durationMs } == true }
+
+private fun timeMs(time: String): Long = time.split(':').fold(0L) { total, part -> total * 60 + (part.toLongOrNull() ?: 0L) } * 1000
+
+@Composable
+private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, durationMs: Long, seekMs: (Long) -> Unit, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val ytSorts = remember(first) { first?.sorts.orEmpty() }
+    var page by remember(first) { mutableStateOf(first) }
+    var sort by remember(first) { mutableStateOf(ytSorts.firstOrNull { it.selected }?.title ?: ytSorts.firstOrNull()?.title) }
+    var oldestCut by remember(first) { mutableStateOf(false) }
+    val threads = remember(first) { mutableStateMapOf<String, ReplyThread>() }
+    var deep by remember { mutableStateOf<DeepThread?>(null) }
+    var lastDeep by remember { mutableStateOf<DeepThread?>(null) }
+    if (deep != null) lastDeep = deep
+    // A time past the end of the video is just a number, not a place to go.
+    val seek: (Long) -> Unit = { ms -> if (durationMs <= 0L || ms <= durationMs) seekMs(ms) }
+
+    fun loadReplies(comment: Comment, token: String) {
+        val key = comment.commentId
+        threads[key] = (threads[key] ?: ReplyThread(emptyList(), null, false)).copy(loading = true)
+        scope.launch {
+            val more = actions.comments(token)
+            val now = threads[key] ?: return@launch
+            threads[key] = ReplyThread(now.replies + more?.comments.orEmpty(), more?.continuation, false)
         }
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "parent") { CommentRow(openThread, seekMs, onReplies = null, line = ThreadLine.PARENT) }
-            itemsIndexed(shown.comments, key = { i, c -> "r:$i:${c.commentId}" }) { i, reply ->
-                val last = i == shown.comments.lastIndex && shown.continuation == null
-                CommentRow(reply, seekMs, onReplies = null, line = if (last) ThreadLine.LAST_REPLY else ThreadLine.REPLY, nested = i in nested)
-            }
-            if (shown.loading) item(key = "more") { Loading() }
-        }
-        return
     }
-    PanelHeader("Comments", onClose = onClose)
-    val shown = page
-    if (shown == null) { Loading(); return }
-    if (shown.sorts.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            shown.sorts.forEach { chip: FeedChip ->
-                val on = chip.title == sort
-                Text(
-                    chip.title, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.clip(AppCornerShape(8.dp))
-                        .background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable {
-                            val token = chip.token ?: return@clickable
-                            sort = chip.title
-                            scope.launch { actions.comments(token)?.let { page = it.copy(sorts = shown.sorts) } }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
+
+    fun rowsFor(top: Comment, index: Int): List<ThreadItem> {
+        val rows = mutableListOf<ThreadItem>(CommentItem(top, 0, "c:$index:${top.commentId}"))
+        val token = top.repliesToken
+        val count = top.replyCount
+        if (token == null || count == null) return rows
+        val thread = threads[top.commentId]
+        if (thread == null) {
+            rows += ButtonItem(repliesLabel(count), down = true, level = 1, key = "open:$index") { loadReplies(top, token) }
+            return rows
         }
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
-    }
-    val (listState, paged) = rememberPaged(shown) { actions.comments(it) }
-    val list = paged.value
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
-        itemsIndexed(list.comments, key = { i, c -> "c:$i:${c.commentId}" }) { _, comment ->
-            CommentRow(comment, seekMs, onReplies = comment.repliesToken?.let { token ->
-                {
-                    thread = comment
-                    repliesFirst = null
-                    scope.launch { repliesFirst = actions.comments(token) ?: CommentsPage(null, emptyList(), null, emptyList()) }
+        val replies = thread.replies
+        val parents = io.musiync.app.data.innertube.replyParents(replies, authorHandle(top.author))
+        val children = List(replies.size) { i -> parents.indices.filter { parents[it] == i } }
+        fun descendants(i: Int): Int = children[i].sumOf { 1 + descendants(it) }
+        fun walk(i: Int, level: Int) {
+            rows += CommentItem(replies[i], level, "r:$index:$i")
+            if (level == 3 && children[i].isNotEmpty()) {
+                // A fourth level goes to the side panel rather than further in.
+                rows += ButtonItem(repliesLabel(descendants(i)), down = false, level = 4, key = "deep:$index:$i") {
+                    deep = DeepThread(replies, children, i)
                 }
-            })
+            } else {
+                children[i].forEach { walk(it, level + 1) }
+            }
         }
-        if (list.loading) item(key = "more") { Loading() }
+        parents.indices.filter { parents[it] < 0 }.forEach { walk(it, 1) }
+        val more = thread.continuation
+        when {
+            thread.loading -> rows += LoadingItem(1, "load:$index")
+            more != null -> rows += ButtonItem("More replies", down = true, level = 1, key = "more:$index") { loadReplies(top, more) }
+        }
+        return rows
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            PanelHeader("Comments", onClose = onClose)
+            val shown = page
+            if (ytSorts.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    (ytSorts.map { it.title } + listOf(TIMED, OLDEST)).forEach { title ->
+                        val on = title == sort
+                        Text(
+                            title, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clip(AppCornerShape(8.dp))
+                                .background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable {
+                                    if (title == sort) return@clickable
+                                    sort = title
+                                    threads.clear()
+                                    oldestCut = false
+                                    when (title) {
+                                        // Timed reads the Top order and keeps the comments that name a time.
+                                        TIMED -> page = first
+                                        OLDEST -> {
+                                            val token = ytSorts.lastOrNull()?.token ?: return@clickable
+                                            page = null
+                                            scope.launch {
+                                                // shortcut: only the newest OLDEST_PAGES pages are read, so on a video with more comments than that these are the oldest of those, not the very first.
+                                                val firstPage = actions.comments(token)
+                                                var all = firstPage?.comments.orEmpty()
+                                                var next = firstPage?.continuation
+                                                var read = 1
+                                                while (next != null && read < OLDEST_PAGES) {
+                                                    val more = actions.comments(next) ?: break
+                                                    all = all + more.comments
+                                                    next = more.continuation
+                                                    read++
+                                                }
+                                                oldestCut = next != null
+                                                if (sort == OLDEST) page = CommentsPage(firstPage?.countText, all.reversed(), null, ytSorts)
+                                            }
+                                        }
+                                        else -> {
+                                            val token = ytSorts.firstOrNull { it.title == title }?.token ?: return@clickable
+                                            page = null
+                                            scope.launch { actions.comments(token)?.let { if (sort == title) page = it.copy(sorts = ytSorts) } }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
+            }
+            if (shown == null) {
+                Loading()
+                return@Column
+            }
+            var timedPages by remember(shown, sort) { mutableIntStateOf(0) }
+            val (listState, paged) = rememberPaged(shown) { token ->
+                if (sort == TIMED && ++timedPages > TIMED_PAGES) null else actions.comments(token)
+            }
+            val list = paged.value
+            val visible = if (sort == TIMED) list.comments.filter { hasTime(it.text, durationMs) } else list.comments
+            val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+                if (sort == OLDEST && oldestCut) {
+                    item(key = "cut") {
+                        Text(
+                            "The oldest of the latest ${list.comments.size} comments", fontSize = 12.sp, color = dim,
+                            modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (sort == TIMED && visible.isEmpty() && !list.loading) {
+                    item(key = "none") {
+                        Text(
+                            "No comments with a time in the video yet", fontSize = 13.sp, color = dim,
+                            modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 16.dp),
+                        )
+                    }
+                }
+                visible.forEachIndexed { index, comment ->
+                    val rows = rowsFor(comment, index)
+                    val decos = threadDecorations(rows)
+                    rows.forEachIndexed { i, row ->
+                        item(key = row.key) { ThreadRow(row, decos[i], seek) }
+                    }
+                }
+                if (list.loading) item(key = "more") { Loading() }
+            }
+        }
+
+        // A fourth level of replies slides in over the list, from the left.
+        BackHandler(enabled = deep != null) { deep = null }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = deep != null,
+            enter = androidx.compose.animation.slideInHorizontally { -it },
+            exit = androidx.compose.animation.slideOutHorizontally { -it },
+        ) {
+            val open = lastDeep ?: return@AnimatedVisibility
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                PanelHeader("Replies", onBack = { deep = null }, onClose = onClose)
+                val rows = remember(open) {
+                    val out = mutableListOf<ThreadItem>()
+                    fun walk(i: Int, level: Int) {
+                        out += CommentItem(open.replies[i], minOf(level, 3), "d:$i")
+                        open.children[i].forEach { walk(it, level + 1) }
+                    }
+                    walk(open.anchor, 0)
+                    out
+                }
+                val decos = remember(rows) { threadDecorations(rows) }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    rows.forEachIndexed { i, row -> item(key = row.key) { ThreadRow(row, decos[i], seek) } }
+                }
+            }
+        }
     }
 }
 
-/** Where a row sits in a thread, for the line YouTube draws down from the parent's avatar. */
-private enum class ThreadLine { NONE, PARENT, REPLY, LAST_REPLY }
+/** The lines a thread row draws: which ancestors' lines pass by it, and whether its own runs on to its replies. */
+private data class ThreadDeco(val rails: Set<Int>, val down: Boolean)
+
+/** For each row: the levels whose line runs past it, and whether a reply to it follows. */
+private fun threadDecorations(rows: List<ThreadItem>): List<ThreadDeco> = rows.indices.map { i ->
+    val level = rows[i].level
+    val rails = (0 until level).filter { k ->
+        // The line from level k runs on while another row at k + 1 comes before the thread climbs back to k.
+        rows.drop(i + 1).firstOrNull { it.level <= k + 1 }?.level == k + 1
+    }.toSet()
+    ThreadDeco(rails, down = rows.getOrNull(i + 1)?.let { it.level > level } == true)
+}
 
 private val ThreadStart = PAGE_GUTTER
-private val ParentAvatar = 24.dp
-private val ReplyAvatar = 20.dp
-private val ReplyIndent = 30.dp
+private val ThreadIndent = 28.dp
+private val TopAvatar = 28.dp
+private val ReplyAvatar = 22.dp
+private val RowTop = 12.dp
 
-/** How much further in a reply to a reply sits. */
-private val NestedIndent = 28.dp
+private fun threadStart(level: Int) = ThreadStart + ThreadIndent * level
+private fun avatarSize(level: Int) = if (level == 0) TopAvatar else ReplyAvatar
+private fun lineX(level: Int) = threadStart(level) + avatarSize(level) / 2
 
 @Composable
-private fun CommentRow(
-    comment: Comment,
-    seekMs: (Long) -> Unit,
-    onReplies: (() -> Unit)?,
-    line: ThreadLine = ThreadLine.NONE,
-    /** A reply to another reply: one level further in. */
-    nested: Boolean = false,
-) {
+private fun ThreadRow(row: ThreadItem, deco: ThreadDeco, seek: (Long) -> Unit) {
+    val on = MaterialTheme.colorScheme.onSurface
+    val lineColor = on.copy(alpha = 0.25f)
+    val level = row.level
+    val isComment = row is CommentItem
+    Box(
+        Modifier.fillMaxWidth().drawBehind {
+            val stroke = 1.dp.toPx()
+            val curve = 10.dp.toPx()
+            val mid = if (isComment) (RowTop + avatarSize(level) / 2).toPx() else size.height / 2
+            // Ancestors' lines passing by.
+            deco.rails.filter { it < level - 1 }.forEach { k ->
+                val x = lineX(k).toPx()
+                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), stroke)
+            }
+            if (level > 0) {
+                val x = lineX(level - 1).toPx()
+                val end = threadStart(level).toPx() - 4.dp.toPx()
+                drawPath(
+                    Path().apply {
+                        moveTo(x, 0f)
+                        lineTo(x, mid - curve)
+                        quadraticTo(x, mid, x + curve, mid)
+                        lineTo(end, mid)
+                    },
+                    lineColor,
+                    style = Stroke(stroke),
+                )
+                if (level - 1 in deco.rails) drawLine(lineColor, Offset(x, mid - curve), Offset(x, size.height), stroke)
+            }
+            if (deco.down && isComment) {
+                val x = lineX(level).toPx()
+                drawLine(lineColor, Offset(x, (RowTop + avatarSize(level) + 4.dp).toPx()), Offset(x, size.height), stroke)
+            }
+        },
+    ) {
+        when (row) {
+            is CommentItem -> CommentRow(row.comment, level, seek)
+            is ButtonItem -> Row(
+                Modifier.padding(start = threadStart(level), top = 6.dp, bottom = 10.dp)
+                    .clip(AppCornerShape(50)).clickable(onClick = row.onClick).padding(vertical = 6.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(row.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on)
+                Icon(if (row.down) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.ChevronRight, null, tint = on, modifier = Modifier.size(20.dp))
+            }
+            is LoadingItem -> Box(Modifier.padding(start = threadStart(level))) { Loading() }
+        }
+    }
+}
+
+@Composable
+private fun CommentRow(comment: Comment, level: Int, seek: (Long) -> Unit) {
     val on = MaterialTheme.colorScheme.onSurface
     val dim = on.copy(alpha = 0.6f)
-    val lineColor = on.copy(alpha = 0.25f)
-    val reply = line == ThreadLine.REPLY || line == ThreadLine.LAST_REPLY
-    val avatar = if (reply) ReplyAvatar else ParentAvatar
-    val hasReplies = onReplies != null && comment.replyCount != null
-    // Where the "N replies" row's middle sits, for the elbow into it.
-    var repliesY by remember { mutableStateOf<Float?>(null) }
-    Column(
-        Modifier.fillMaxWidth()
-            .drawBehind {
-                val stroke = 1.dp.toPx()
-                val parentX = (ThreadStart + ParentAvatar / 2).toPx()
-                val curve = 10.dp.toPx()
-                when (line) {
-                    ThreadLine.PARENT -> drawLine(lineColor, Offset(parentX, (14.dp + ParentAvatar + 4.dp).toPx()), Offset(parentX, size.height), stroke)
-                    ThreadLine.REPLY, ThreadLine.LAST_REPLY -> {
-                        val avatarMid = (14.dp + ReplyAvatar / 2).toPx()
-                        val avatarLeft = (ThreadStart + ReplyIndent + if (nested) NestedIndent else 0.dp).toPx()
-                        val path = Path().apply {
-                            moveTo(parentX, 0f)
-                            lineTo(parentX, avatarMid - curve)
-                            quadraticTo(parentX, avatarMid, parentX + curve, avatarMid)
-                            lineTo(avatarLeft - 4.dp.toPx(), avatarMid)
-                        }
-                        drawPath(path, lineColor, style = Stroke(stroke))
-                        if (line == ThreadLine.REPLY) drawLine(lineColor, Offset(parentX, avatarMid - curve), Offset(parentX, size.height), stroke)
-                    }
-                    ThreadLine.NONE -> repliesY?.let { y ->
-                        val top = (14.dp + ParentAvatar + 4.dp).toPx()
-                        val path = Path().apply {
-                            moveTo(parentX, top)
-                            lineTo(parentX, y - curve)
-                            quadraticTo(parentX, y, parentX + curve, y)
-                            lineTo((ThreadStart + ParentAvatar + 12.dp).toPx() - 4.dp.toPx(), y)
-                        }
-                        drawPath(path, lineColor, style = Stroke(stroke))
-                    }
-                }
-            },
-    ) {
     Row(
-        Modifier.fillMaxWidth()
-            .padding(start = ThreadStart + (if (reply) ReplyIndent else 0.dp) + (if (nested) NestedIndent else 0.dp), end = 4.dp, top = 14.dp, bottom = if (hasReplies) 4.dp else 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(start = threadStart(level), end = PAGE_GUTTER, top = RowTop, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AsyncImage(comment.avatarUrl, null, contentScale = ContentScale.Crop,
-            modifier = Modifier.size(avatar).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
+        AsyncImage(
+            comment.avatarUrl, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.size(avatarSize(level)).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             comment.pinnedText?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1261,38 +1589,43 @@ private fun CommentRow(
                 )
                 comment.publishedText?.let { Text("• $it", fontSize = 12.sp, color = dim) }
             }
-            val text = richText(comment.text)
-            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-            Text(
-                text, fontSize = 14.sp, lineHeight = 20.sp, color = on, onTextLayout = { layout = it },
-                modifier = Modifier.pointerInput(text) {
-                    detectTapGestures { pos ->
-                        val offset = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
-                        text.getStringAnnotations(TIME_TAG, offset, offset).firstOrNull()?.item?.toLongOrNull()?.let(seekMs)
-                    }
-                },
-            )
+            ClampedCommentText(comment.text, seek)
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ThumbUp, null, tint = on, modifier = Modifier.size(18.dp))
                 Text(comment.likesText.orEmpty(), fontSize = 12.sp, color = on, modifier = Modifier.padding(start = 6.dp).width(36.dp))
                 Icon(Icons.Outlined.ThumbDown, null, tint = on, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(36.dp))
-                Icon(Icons.Outlined.ChatBubbleOutline, null, tint = on, modifier = Modifier.size(18.dp))
             }
         }
-        Icon(Icons.Rounded.MoreVert, null, tint = on, modifier = Modifier.size(20.dp))
     }
-    if (hasReplies) {
-        Row(
-            Modifier.padding(start = ThreadStart + ParentAvatar + 12.dp, bottom = 10.dp)
-                .onGloballyPositioned { coords -> repliesY = coords.positionInParent().y + coords.size.height / 2f }
-                .clip(CircleShape).clickable(onClick = onReplies!!).padding(vertical = 4.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("${comment.replyCount} replies", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on)
-            Icon(Icons.Rounded.ChevronRight, null, tint = on, modifier = Modifier.size(20.dp))
-        }
-    }
+}
+
+/** Four lines, then "Read more"; open, "Show less" folds it back. A time in it seeks the video. */
+@Composable
+private fun ClampedCommentText(raw: String, seek: (Long) -> Unit) {
+    val on = MaterialTheme.colorScheme.onSurface
+    val text = remember(raw) { richText(raw) }
+    var open by remember(raw) { mutableStateOf(false) }
+    var clipped by remember(raw) { mutableStateOf(false) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text, fontSize = 14.sp, lineHeight = 20.sp, color = on,
+        maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+        onTextLayout = {
+            layout = it
+            if (!open) clipped = it.hasVisualOverflow
+        },
+        modifier = Modifier.animateContentSize().pointerInput(text) {
+            detectTapGestures { pos ->
+                val offset = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
+                text.getStringAnnotations(TIME_TAG, offset, offset).firstOrNull()?.item?.toLongOrNull()?.let(seek)
+            }
+        },
+    )
+    if (clipped || open) {
+        Text(
+            if (open) "Show less" else "Read more", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = on.copy(alpha = 0.7f),
+            modifier = Modifier.clickable { open = !open }.padding(vertical = 2.dp),
+        )
     }
 }
 
@@ -1307,7 +1640,7 @@ private fun richText(text: String): AnnotatedString = buildAnnotatedString {
         append(text.substring(at, m.range.first))
         val time = m.groups[4]?.value
         if (time != null) {
-            val ms = time.split(':').fold(0L) { total, part -> total * 60 + (part.toLongOrNull() ?: 0L) } * 1000
+            val ms = timeMs(time)
             pushStringAnnotation(TIME_TAG, ms.toString())
         }
         withStyle(SpanStyle(color = LinkBlue)) { append(m.value) }

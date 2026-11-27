@@ -76,4 +76,23 @@ class YouTubeWatchParserTest {
         val info = assertNotNull(YouTubeWatchParser.parse(json("next")))
         assertTrue(info.attributeSections.any { it.title == "People mentioned" && it.items.isNotEmpty() })
     }
+
+    @Test fun readsTheDescriptionsChannelCardsAndMusic() {
+        val info = assertNotNull(YouTubeWatchParser.parse(json("next")))
+        val channel = assertNotNull(info.descriptionChannel)
+        assertEquals("TheFatRat", channel.name)
+        assertEquals("6.8M subscribers", channel.subscribersText)
+        assertEquals("UCa_UMppcMsHIzb5LDx1u9zQ", channel.channelId)
+        val apple = channel.links.first { it.title == "Apple Music" }
+        assertEquals("https://music.apple.com/artist/thefatrat/395664545", apple.url)
+        assertEquals(4, info.descriptionCards.size)
+        val allMusic = info.descriptionCards.first { it.title == "TheFatRat - All Music" }
+        assertEquals("PL37UZ2QfPUvyeqqNi4m_byAjAbSHBIosW", allMusic.playlistId)
+        assertEquals("93", allMusic.badge)
+        val video = info.descriptionCards.first { it.videoId == "6ZDxop2yFao" }
+        assertEquals("2:29", video.badge)
+        assertTrue(info.descriptionCards.first().url!!.contains("songkick.com"))
+        val music = info.attributeSections.first { it.title == "Music" }
+        assertEquals("1 song", music.subtitle)
+    }
 }
