@@ -1397,4 +1397,13 @@
     <string name="profile_top_songs">Top songs</string>
     <string name="profile_this_month">This month</string>
     <string name="profile_when_you_listen">When you listen</string>
+    <string name="polaroid_developing">Developing…</string>
+    <string name="polaroid_tap_back">Tap to turn it over</string>
+    <string name="polaroid_tap_front">Tap to see the photo</string>
+    <string name="polaroid_nothing_yet">Nothing played yet this month. Play a few songs and come back.</string>
+    <string name="polaroid_listened">Listened %1$s</string>
+    <string name="polaroid_top_artist">On repeat: %1$s</string>
+    <string name="polaroid_top_song">Song of the month: %1$s</string>
+    <string name="polaroid_songs">%1$d different songs</string>
+    <string name="polaroid_streak">%1$d days in a row</string>
 </resources>

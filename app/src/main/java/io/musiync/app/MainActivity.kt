@@ -3824,11 +3824,7 @@ private fun BitChordApp(
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                 replay = {
-                                    LibraryProfileHeader(
-                                        libraryProfile,
-                                        account,
-                                        mainPlayer = { controller },
-                                    )
+                                    LibraryProfileHeader(libraryProfile, account)
                                 },
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onRetry = viewModel::loadLibrary,
