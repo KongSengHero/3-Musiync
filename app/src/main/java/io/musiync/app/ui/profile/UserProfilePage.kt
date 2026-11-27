@@ -138,7 +138,6 @@ internal fun UserProfilePage(
     recent: List<ProfileCover>?,
     playlists: List<ProfileCover>?,
     artists: List<ProfileCover>?,
-    onViewStats: () -> Unit,
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val name = idCardName(username)
@@ -195,15 +194,6 @@ internal fun UserProfilePage(
                 )
             },
         )
-        Spacer(Modifier.height(18.dp))
-        // Mochy's "Edit profile" pill; the name and photo here are the Google account's, so it opens the stats instead
-        Pill(
-            text = stringResource(R.string.profile_view_stats),
-            onClick = onViewStats,
-            modifier = Modifier
-                .padding(start = ProfileInset)
-                .reveal(state, row = 0),
-        )
         Spacer(Modifier.height(40.dp))
         Box(
             modifier = Modifier
@@ -214,7 +204,7 @@ internal fun UserProfilePage(
                 .background(DividerGrey),
         )
         Spacer(Modifier.height(24.dp))
-        ListensRow(state, totals, onViewStats)
+        ListensRow(state, totals)
         Spacer(Modifier.height(30.dp))
         ProfileSection(stringResource(R.string.profile_listening_to), state, row = 3, recent, stringResource(R.string.profile_nothing_played))
         Spacer(Modifier.height(24.dp))
@@ -263,23 +253,10 @@ private fun NameLine(
     }
 }
 
-@Composable
-private fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, letterSpacing = (-0.03).em, color = Color.White),
-        modifier = modifier
-            .clip(CircleShape)
-            .background(PillGrey)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 8.dp),
-    )
-}
-
 // ---- Total listens ----------------------------------------------------------------------------
 
 @Composable
-private fun ListensRow(state: ProfileMorphState, totals: List<ListenTotal>?, onOpenStats: () -> Unit) {
+private fun ListensRow(state: ProfileMorphState, totals: List<ListenTotal>?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // the next card peeks in from the right, so it's clear the row scrolls
         val cardWidth = (maxWidth - ProfileInset - 66.dp).coerceIn(240.dp, 380.dp)
@@ -293,7 +270,6 @@ private fun ListensRow(state: ProfileMorphState, totals: List<ListenTotal>?, onO
                 ListensCard(
                     total = total,
                     width = cardWidth,
-                    onClick = onOpenStats,
                     modifier = Modifier.reveal(state, row = 2, order = index),
                 )
             }
@@ -302,7 +278,7 @@ private fun ListensRow(state: ProfileMorphState, totals: List<ListenTotal>?, onO
 }
 
 @Composable
-private fun ListensCard(total: ListenTotal, width: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ListensCard(total: ListenTotal, width: Dp, modifier: Modifier = Modifier) {
     val minutes = total.playTimeMs / 60_000L
     val (timeValue, timeUnit) = if (minutes < 60) {
         minutes.toString() to stringResource(R.string.profile_unit_minutes)
@@ -314,7 +290,6 @@ private fun ListensCard(total: ListenTotal, width: Dp, onClick: () -> Unit, modi
             .width(width)
             .clip(RoundedCornerShape(18.dp))
             .background(ListensCardGrey)
-            .clickable(onClick = onClick)
             .padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
     ) {
         Row {

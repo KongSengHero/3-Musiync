@@ -5,12 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import io.musiync.app.ui.replay.Fonts
-import io.musiync.app.ui.replay.drawArtwork
-import io.musiync.app.ui.replay.drawBackdrop
-import io.musiync.app.ui.replay.drawLogo
-import io.musiync.app.ui.replay.ellipsised
-import io.musiync.app.ui.replay.loadBitmap
+import io.musiync.app.ui.share.Fonts
+import io.musiync.app.ui.share.drawArtwork
+import io.musiync.app.ui.share.drawBackdrop
+import io.musiync.app.ui.share.drawLogo
+import io.musiync.app.ui.share.ellipsised
+import io.musiync.app.ui.share.loadBitmap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
  * ## Why it isn't Compose
  *
  * `Bitmap` + `android.graphics.Canvas`, exactly as
- * [io.musiync.app.ui.replay.ReplayPoster] does it, and for the same
+ * the old Replay poster did it, and for the same
  * reasons written up there: Compose offscreen on minSdk 26 is a cascade of
  * hardware bitmaps and layers that fails differently per device, while a
  * software canvas draws identically from API 26 up. The backdrop, the logo, the

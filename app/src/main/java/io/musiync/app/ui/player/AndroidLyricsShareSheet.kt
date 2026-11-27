@@ -40,10 +40,10 @@ import androidx.compose.ui.unit.dp
 import io.musiync.app.R
 import io.musiync.app.ui.haptics.Haptic
 import io.musiync.app.ui.haptics.rememberHaptics
-import io.musiync.app.ui.replay.ShareAction
-import io.musiync.app.ui.replay.cacheForSharing
-import io.musiync.app.ui.replay.saveToGallery
-import io.musiync.app.ui.replay.sendIntent
+import io.musiync.app.ui.share.ShareAction
+import io.musiync.app.ui.share.cacheForSharing
+import io.musiync.app.ui.share.saveToGallery
+import io.musiync.app.ui.share.sendIntent
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 

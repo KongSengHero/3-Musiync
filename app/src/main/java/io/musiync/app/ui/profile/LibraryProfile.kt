@@ -137,7 +137,6 @@ internal fun LibraryProfileHeader(
     account: Account?,
     /** The app's player, paused while the recap plays its own snippets. */
     mainPlayer: () -> androidx.media3.common.Player?,
-    onViewStats: () -> Unit,
 ) {
     val morph = profile.morph
     var scratching by remember { mutableStateOf(false) }
@@ -265,7 +264,7 @@ internal fun LibraryProfileHeader(
             )
         }
         Spacer(Modifier.height(12.dp))
-        ListeningTimeCard(profile.totals?.firstOrNull()?.playTimeMs ?: 0L, onViewStats)
+        ListeningTimeCard(profile.totals?.firstOrNull()?.playTimeMs ?: 0L) { morph.open() }
     }
 }
 
@@ -300,7 +299,7 @@ private fun Modifier.pointerInputTilt(onTilt: (Offset) -> Unit, onPullDown: () -
     )
 
 @Composable
-private fun ListeningTimeCard(totalMs: Long, onViewStats: () -> Unit) {
+private fun ListeningTimeCard(totalMs: Long, onOpenProfile: () -> Unit) {
     val totalMinutes = (totalMs / 60_000L).coerceAtLeast(0L)
     val hours = totalMinutes / 60
     Column(
@@ -308,7 +307,7 @@ private fun ListeningTimeCard(totalMs: Long, onViewStats: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(PageCard)
-            .clickable(onClick = onViewStats)
+            .clickable(onClick = onOpenProfile)
             .padding(20.dp),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -333,13 +332,6 @@ private fun ListeningTimeCard(totalMs: Long, onViewStats: () -> Unit) {
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF474747)))
-        Spacer(Modifier.height(12.dp))
-        Text(
-            stringResource(R.string.profile_view_stats),
-            style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color(0xFF8A8A8A)),
-        )
     }
 }
 
@@ -366,7 +358,6 @@ internal fun LibraryProfileOverlay(
     onPlaySong: (Song) -> Unit,
     onOpenArtist: (String?, String) -> Unit,
     onOpenItem: (ShelfItem) -> Unit,
-    onViewStats: () -> Unit,
 ) {
     val morph = profile.morph
     val account by viewModel.account.collectAsStateWithLifecycle()
@@ -410,7 +401,6 @@ internal fun LibraryProfileOverlay(
             recent = recent,
             playlists = playlists,
             artists = artists,
-            onViewStats = { leave(onViewStats) },
         )
     }
 }
