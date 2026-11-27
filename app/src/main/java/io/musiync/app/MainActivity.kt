@@ -6660,6 +6660,7 @@ private fun WatchOverlay(
     val activity = LocalContext.current as? android.app.Activity
     val orientation = io.musiync.app.ui.theme.rememberScreenOrientation()
     var wasFullscreen by remember { mutableStateOf(false) }
+    var restoreBars by remember { mutableStateOf(false) }
     // Full screen: sideways, the system bars hidden. Leaving it turns the
     // screen upright at once, even held sideways, and gives rotation back to
     // the sensor once the phone is upright, as YouTube does.
@@ -6672,10 +6673,26 @@ private fun WatchOverlay(
             bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         } else if (wasFullscreen) {
             orientation.portrait()
+            restoreBars = true
         }
         wasFullscreen = fullscreen
         onDispose {
             if (fullscreen) bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    // A show() sent while the screen is still turning upright can be dropped,
+    // leaving the bars hidden: show them again once the turn has landed.
+    val turnedTo = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+    LaunchedEffect(restoreBars, fullscreen, turnedTo) {
+        if (!restoreBars || fullscreen) return@LaunchedEffect
+        val bars = activity?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        if (turnedTo == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+            // once more after the upright layout's first frame, then done
+            kotlinx.coroutines.delay(300)
+            bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            restoreBars = false
         }
     }
     WatchScreen(
