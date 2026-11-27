@@ -1658,6 +1658,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val identity = listenerKey()
         _refreshing.value = _refreshing.value + feed
         viewModelScope.launch {
+            // Always clears, or a refresh that failed or hung left its spinner up for good.
+            try { withTimeoutOrNull(REFRESH_TIMEOUT_MS) {
             when (feed) {
                 Feed.HOME -> refreshHome(identity)
                 // Explore is built from Home's feed, history, the library and local stats.
@@ -1671,9 +1673,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 Feed.LIBRARY -> fetchLibrary(identity)
             }
-            _refreshing.value = _refreshing.value - feed
+            } } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w("BitChord", "refresh $feed failed: ${e.message}")
+            } finally {
+                _refreshing.value = _refreshing.value - feed
+            }
         }
     }
+
+    private val REFRESH_TIMEOUT_MS = 30_000L
 
     fun loadExplore() {
         exploreRequested = true

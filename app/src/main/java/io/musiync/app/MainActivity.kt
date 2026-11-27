@@ -401,6 +401,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -2537,6 +2538,19 @@ private fun BitChordApp(
     )
 
     val libraryProfile = rememberLibraryProfile()
+    // A pull that began on the profile card opens its reveal; Library's
+    // refresh puck and refresh stay out of it until the list has settled back.
+    var libraryPullFromCard by remember { mutableStateOf(false) }
+    LaunchedEffect(libraryProfile) {
+        snapshotFlow { libraryProfile.cardHeld }.collectLatest { held ->
+            if (held) {
+                libraryPullFromCard = true
+            } else {
+                snapshotFlow { libraryPull.distanceFraction }.first { it == 0f }
+                libraryPullFromCard = false
+            }
+        }
+    }
 
     // ---- The track in the player ----
     // Whatever started this track knew its title and its artwork, but rarely
@@ -3819,7 +3833,7 @@ private fun BitChordApp(
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onRetry = viewModel::loadLibrary,
                                 refreshing = MainViewModel.Feed.LIBRARY in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                                onRefresh = { if (!libraryPullFromCard) viewModel.refresh(MainViewModel.Feed.LIBRARY) },
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
                                 // youtube.com's own lists, for a signed-in account, ahead of the folders.
@@ -3961,7 +3975,10 @@ private fun BitChordApp(
                         }
                     },
                     refreshing = currentFeed != null && currentFeed in refreshing,
-                    pullFraction = { currentPull?.distanceFraction ?: 0f },
+                    pullFraction = {
+                        if (currentFeed == MainViewModel.Feed.LIBRARY && libraryPullFromCard) 0f
+                        else currentPull?.distanceFraction ?: 0f
+                    },
                     // The same step the back gesture takes — see [goBack] —
                     // offered on anything pushed over a tab.
                     onBack = when {

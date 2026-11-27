@@ -93,6 +93,9 @@ internal class LibraryProfile(val morph: ProfileMorphState) {
     var weekSongs by mutableStateOf<List<Song>>(emptyList())
     var firstMonth by mutableStateOf<YearMonth?>(null)
 
+    /** A finger is on the card: its pull-down is the card's, not Library's refresh. */
+    var cardHeld by mutableStateOf(false)
+
     /** One read of the listening files per visit to Library: the three spans the profile page shows. */
     suspend fun load() {
         val all = ListeningStats.summary(ReplayPeriod.ALL_TIME)
@@ -198,6 +201,7 @@ internal fun LibraryProfileHeader(
                     .onPlaced { morph.cardSlot = it }
                     .pointerInputTilt(
                         onTilt = { tiltTarget = it },
+                        onHold = { profile.cardHeld = it },
                         // Pulled down, as in Mochy: the card turns over onto its scratch-off back.
                         onPullDown = {
                             if (!morph.holdsPage && !scratching) {
@@ -274,11 +278,12 @@ internal fun LibraryProfileHeader(
  * they barely move: only a pull at the top of the list, with the card held
  * still, adds up to [onPullDown].
  */
-private fun Modifier.pointerInputTilt(onTilt: (Offset) -> Unit, onPullDown: () -> Unit): Modifier =
+private fun Modifier.pointerInputTilt(onTilt: (Offset) -> Unit, onHold: (Boolean) -> Unit, onPullDown: () -> Unit): Modifier =
     this.then(
         Modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                onHold(true)
                 var acc = Offset.Zero
                 var pulled = false
                 val pullPx = 64.dp.toPx()
@@ -294,6 +299,7 @@ private fun Modifier.pointerInputTilt(onTilt: (Offset) -> Unit, onPullDown: () -
                     }
                 }
                 onTilt(Offset.Zero)
+                onHold(false)
             }
         },
     )
