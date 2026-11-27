@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -93,7 +94,7 @@ fun VideoCard(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(AppCornerShape(4.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(
@@ -117,7 +118,7 @@ fun VideoCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(AppCornerShape(6.dp))
                         .background(Slate900)
                         .padding(4.dp),
                 )
@@ -185,7 +186,7 @@ fun SongCard(
                 modifier = Modifier
                     .width(112.dp)
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(AppCornerShape(6.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             )
             Column(Modifier.weight(1f)) {
@@ -262,17 +263,17 @@ fun PlaylistCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Box(
                 Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(edge.copy(alpha = 0.15f)),
+                    .clip(AppCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(edge.copy(alpha = 0.15f)),
             )
             Box(
                 Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(edge.copy(alpha = 0.3f)),
+                    .clip(AppCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(edge.copy(alpha = 0.3f)),
             )
             Box(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(AppCornerShape(4.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(
@@ -287,7 +288,7 @@ fun PlaylistCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(AppCornerShape(6.dp))
                         .background(Slate900.copy(alpha = 0.8f))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
@@ -340,7 +341,7 @@ private fun Tile(
     modifier: Modifier,
     trailing: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = AppCornerShape(12.dp)
     Box(
         modifier
             .fillMaxWidth()

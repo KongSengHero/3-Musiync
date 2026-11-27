@@ -8,6 +8,7 @@
 
 package io.musiync.app.ui.profile
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -302,7 +303,7 @@ private fun ProfileSection(
 
 @Composable
 private fun CoverCard(item: ProfileCover, circular: Boolean, modifier: Modifier = Modifier) {
-    val shape = if (circular) CircleShape else RoundedCornerShape(12.dp)
+    val shape = if (circular) CircleShape else AppCornerShape(12.dp)
     Column(modifier = modifier.width(CoverSize).clickable(onClick = item.onClick)) {
         AsyncImage(
             model = item.thumbnailUrl,

@@ -4,6 +4,7 @@
 
 package io.musiync.app.ui.profile
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -106,7 +107,7 @@ internal fun ProfileIdCard(
             .fillMaxWidth()
             .aspectRatio(IdCardAspect)
             .then(if (anchors != null) Modifier.onPlaced { anchors.root = it } else Modifier)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(AppCornerShape(22.dp))
             .background(Color(0xFF2F2F2F))
             .drawWithContent {
                 drawContent()

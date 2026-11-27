@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,7 +34,7 @@ import io.musiync.app.ui.utils.containSheetGestures
 import io.musiync.app.ui.player.LocalPlayerFrost
 import dev.chrisbanes.haze.HazeState
 
-private val POPUP_CARD_SHAPE = RoundedCornerShape(ALERT_CORNER)
+private val POPUP_CARD_SHAPE = AppCornerShape(ALERT_CORNER)
 private val POPUP_SCRIM_COLOR = Color.Black.copy(alpha = 0.4f)
 private val POPUP_WIDTH = 320.dp
 private val POPUP_CONTENT_MAX_HEIGHT = 420.dp

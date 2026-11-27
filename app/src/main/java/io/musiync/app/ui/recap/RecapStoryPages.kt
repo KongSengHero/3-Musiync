@@ -5,6 +5,7 @@
 
 package io.musiync.app.ui.recap
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -605,7 +606,7 @@ private fun ArtistReveal(
         Picture(
             url = song.thumbnailUrl,
             size = 240,
-            shape = RoundedCornerShape(16.dp),
+            shape = AppCornerShape(16.dp),
             modifier =
                 Modifier
                     .requiredSize(with(density) { coverD.toDp() })
@@ -735,7 +736,7 @@ private fun SongSequence(
                         Picture(
                             url = song.thumbnailUrl,
                             size = 360,
-                            shape = RoundedCornerShape(26.dp),
+                            shape = AppCornerShape(26.dp),
                             modifier =
                                 Modifier
                                     .requiredSize(coverDp)
@@ -806,7 +807,7 @@ private fun SongSequence(
         Picture(
             url = hero.thumbnailUrl,
             size = 544,
-            shape = RoundedCornerShape(30.dp),
+            shape = AppCornerShape(30.dp),
             modifier =
                 Modifier
                     .requiredSize(with(density) { melodySize.toDp() })
@@ -994,7 +995,7 @@ private fun Receipt(
         Spacer(Modifier.height(18.dp))
         ReceiptHeading(stringResource(R.string.rc_story_receipt_top_music))
         data.songs.take(10).forEachIndexed { i, song ->
-            ReceiptItem(song.thumbnailUrl, RoundedCornerShape(5.dp), "${i + 1}x ${song.title}", "${formatHoursDecimal(song.playTimeMs)}h")
+            ReceiptItem(song.thumbnailUrl, AppCornerShape(5.dp), "${i + 1}x ${song.title}", "${formatHoursDecimal(song.playTimeMs)}h")
         }
         Spacer(Modifier.height(36.dp))
         Text(

@@ -2,6 +2,7 @@
 
 package io.musiync.app.ui.explore
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -171,7 +172,7 @@ fun Bone(
     width: Dp,
     height: Dp,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = AppCornerShape(20.dp),
 ) {
     Box(
         modifier = modifier

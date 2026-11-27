@@ -1,5 +1,6 @@
 package io.musiync.app.ui.replay
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -304,7 +305,7 @@ private val EmbossShadow = Shadow(
     blurRadius = 4f,
 )
 
-private val CardShape = RoundedCornerShape(20.dp)
+private val CardShape = AppCornerShape(20.dp)
 
 /** Whose card it is when there is no signed-in account to name. */
 

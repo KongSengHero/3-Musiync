@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.components.trackArtSize
 import android.os.Build
 import io.musiync.app.R
@@ -200,7 +201,7 @@ private const val SLEEVE_FRACTION = 0.76f
 /** ...and of its height, so a landscape window still shows the title under it. */
 private const val SLEEVE_MAX_HEIGHT = 0.5f
 
-private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
+private val SLEEVE_SHAPE = AppCornerShape(12.dp)
 private val SLEEVE_SHADOW = 18.dp
 
 /**
@@ -223,7 +224,7 @@ private val RELEASE_ACTION_GAP = 14.dp
 
 /** Past this the Play pill stops growing, so a tablet doesn't get a bar. */
 private val RELEASE_ACTIONS_MAX_WIDTH = 420.dp
-private val PILL_SHAPE = RoundedCornerShape(12.dp)
+private val PILL_SHAPE = AppCornerShape(12.dp)
 
 /**
  * Where the search field sits once it is open — directly under the header,
@@ -1069,7 +1070,7 @@ private fun ReleaseHeader(
                         if (id == null || onArtistClick == null) {
                             m
                         } else {
-                            m.clip(RoundedCornerShape(6.dp))
+                            m.clip(AppCornerShape(6.dp))
                                 .clickable { onArtistClick(id, artist.artist) }
                         }
                     },
@@ -2063,8 +2064,8 @@ private fun CompactSongRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .thumbnailBorder(RoundedCornerShape(7.dp))
+                    .clip(AppCornerShape(7.dp))
+                    .thumbnailBorder(AppCornerShape(7.dp))
                     .background(palette.elevated),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -2127,8 +2128,8 @@ private fun SuggestedSongRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .thumbnailBorder(RoundedCornerShape(8.dp))
+                    .clip(AppCornerShape(8.dp))
+                    .thumbnailBorder(AppCornerShape(8.dp))
                     .background(palette.elevated),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -2227,9 +2228,9 @@ private fun TopReleaseCard(
     /** Null hides the button. */
     onToggleSaved: (() -> Unit)?,
 ) {
-    val shape = remember { RoundedCornerShape(TOP_RELEASE_CORNER).continuous() }
+    val shape = remember { AppCornerShape(TOP_RELEASE_CORNER).continuous() }
     // Concentric with the panel: its corner less the inset the sleeve sits at.
-    val coverShape = remember { RoundedCornerShape(TOP_RELEASE_CORNER - TOP_RELEASE_INSET).continuous() }
+    val coverShape = remember { AppCornerShape(TOP_RELEASE_CORNER - TOP_RELEASE_INSET).continuous() }
     val haptics = rememberHaptics()
     val hasButton = onToggleSaved != null && saved != null
     Row(
@@ -2370,8 +2371,8 @@ private fun SectionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .thumbnailBorder(RoundedCornerShape(10.dp))
+                .clip(AppCornerShape(10.dp))
+                .thumbnailBorder(AppCornerShape(10.dp))
                 .background(palette.elevated),
         )
         Spacer(Modifier.height(8.dp))

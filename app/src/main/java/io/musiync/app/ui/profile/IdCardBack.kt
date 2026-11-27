@@ -5,6 +5,7 @@
 
 package io.musiync.app.ui.profile
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -180,7 +181,7 @@ internal fun IdCardBack(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(IdCardAspect)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(AppCornerShape(22.dp))
             .background(Color(0xFF303030)),
     ) {
         val unit = maxWidth / 332f

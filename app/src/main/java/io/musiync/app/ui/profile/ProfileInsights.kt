@@ -3,6 +3,7 @@ package io.musiync.app.ui.profile
 // The profile page's stats: top-artist banner, three numbers, this month against
 // last, the top five songs and the listening clock.
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -140,7 +141,7 @@ internal fun TopArtistBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .padding(horizontal = ProfileInset)
-                        .clip(chrome(RoundedCornerShape(50)))
+                        .clip(chrome(AppCornerShape(50)))
                         .background(Color.White.copy(alpha = 0.12f))
                         .clickable { onOpenArtist(artist) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -173,7 +174,7 @@ internal fun BoxScope.ProfileBackButton(onBack: () -> Unit) {
             .align(Alignment.TopStart)
             .padding(start = 16.dp, top = top + 8.dp)
             .size(44.dp)
-            .clip(chrome(RoundedCornerShape(50)))
+            .clip(chrome(AppCornerShape(50)))
             .background(Color.Black.copy(alpha = 0.45f))
             .clickable(onClick = onBack),
     ) {
@@ -199,7 +200,7 @@ internal fun ProfileStatRow(insights: ProfileInsights?, modifier: Modifier = Mod
 private fun StatTile(value: String, label: String, modifier: Modifier, accent: Boolean = false) {
     Column(
         modifier
-            .clip(chrome(RoundedCornerShape(18.dp)))
+            .clip(chrome(AppCornerShape(18.dp)))
             .background(TileGrey)
             .padding(horizontal = 14.dp, vertical = 14.dp),
     ) {
@@ -234,7 +235,7 @@ internal fun MonthCompare(insights: ProfileInsights, modifier: Modifier = Modifi
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(chrome(RoundedCornerShape(18.dp)))
+                    .clip(chrome(AppCornerShape(18.dp)))
                     .background(TileGrey)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -253,7 +254,7 @@ internal fun MonthCompare(insights: ProfileInsights, modifier: Modifier = Modifi
 private fun CompareTile(title: String, value: String, change: Int?, modifier: Modifier) {
     Column(
         modifier
-            .clip(chrome(RoundedCornerShape(18.dp)))
+            .clip(chrome(AppCornerShape(18.dp)))
             .background(TileGrey)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -297,7 +298,7 @@ internal fun TopSongsList(songs: List<RankedSong>, onPlay: (Song) -> Unit, modif
                     model = ranked.song.thumbnailUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF222222)),
+                    modifier = Modifier.size(52.dp).clip(AppCornerShape(8.dp)).background(Color(0xFF222222)),
                 )
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(ranked.song.title, style = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -325,7 +326,7 @@ internal fun ListeningClock(hours: List<Long>, peakHour: Int?, modifier: Modifie
                     Modifier
                         .weight(1f)
                         .fillMaxHeight(f)
-                        .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                        .clip(AppCornerShape(topStart = 2.dp, topEnd = 2.dp))
                         .background(if (hour == peakHour) Accent else Color.White.copy(alpha = 0.22f)),
                 )
             }

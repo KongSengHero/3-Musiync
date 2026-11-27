@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,14 +79,14 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
         ) {
             Box(
                 Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(tint.copy(alpha = 0.6f)),
+                    .clip(AppCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(tint.copy(alpha = 0.6f)),
             )
             Box(
                 Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(4.dp)
-                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(tint),
+                    .clip(AppCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(tint),
             )
             Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(AppCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(list.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
@@ -94,7 +95,7 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
+                            .clip(AppCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         Icon(Icons.Rounded.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -129,7 +130,7 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
             Modifier
                 .padding(horizontal = PAGE_GUTTER)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(AppCornerShape(12.dp))
                 .background(tint)
                 .animateContentSize(),
         ) {
@@ -148,7 +149,7 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
                     Text(if (count != null) "$count videos" else "Videos", fontSize = 13.sp, color = edge)
                     AsyncImage(
                         first?.thumbnailUrl ?: list.thumbnailUrl, null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(54.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)),
+                        modifier = Modifier.width(54.dp).aspectRatio(16f / 9f).clip(AppCornerShape(4.dp)),
                     )
                     Text(
                         first?.title ?: list.firstVideoTitle.orEmpty(),
@@ -181,12 +182,12 @@ fun YouTubePlaylistCard(list: ChannelItem.Playlist, actions: ChannelActions, mod
 private fun MiniVideo(video: FeedVideo, onClick: () -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     Column(Modifier.width(168.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(AppCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             AsyncImage(video.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             video.durationText?.let {
                 Text(
                     it, style = MaterialTheme.typography.labelMedium, color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(4.dp))
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(AppCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp),
                 )
             }

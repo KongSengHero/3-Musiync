@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.R
 
 import androidx.compose.foundation.background
@@ -896,7 +897,7 @@ internal fun AlertScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = AppCornerShape(ALERT_CORNER)
 
     Box(
         modifier = Modifier

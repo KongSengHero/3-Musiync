@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -148,12 +149,12 @@ fun <T : Any> HeldContextMenu(
         dark -> Color.Black.copy(alpha = 0.30f)
         else -> Color.Black.copy(alpha = 0.10f)
     }
-    val cardShape = RoundedCornerShape(CARD_RADIUS)
+    val cardShape = AppCornerShape(CARD_RADIUS)
     val platePadding = 8.dp
     // The picture's corners run parallel to the plate's. It is taken inside
     // whatever clip the item had, so a card rounded by a parent comes up
     // square — and a square on a rounded plate reads as cut out of it.
-    val pictureShape = RoundedCornerShape(CARD_RADIUS - platePadding)
+    val pictureShape = AppCornerShape(CARD_RADIUS - platePadding)
 
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }

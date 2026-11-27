@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,7 +168,7 @@ private fun LibraryRow(
             model = imageUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(52.dp).clip(AppCornerShape(8.dp)),
         )
         Column(Modifier.weight(1f)) {
             Text(

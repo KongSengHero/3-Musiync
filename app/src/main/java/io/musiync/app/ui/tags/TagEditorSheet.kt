@@ -1,5 +1,6 @@
 package io.musiync.app.ui.tags
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.app.Activity
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -208,7 +209,7 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
                 else -> {
                     // ---- cover ----
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        val coverModifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        val coverModifier = Modifier.size(96.dp).clip(AppCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                         val bytes = newArtwork ?: current.artwork.takeUnless { removeArtwork }
                         val bitmap = remember(bytes) { bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
                         when {
@@ -340,12 +341,12 @@ fun TagEditorSheet(song: Song, onDismiss: () -> Unit, onSaved: () -> Unit) {
 @Composable
 private fun MatchRow(match: TagMatch, onPick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onPick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(AppCornerShape(8.dp)).clickable(onClick = onPick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
             match.artworkUrl, null, contentScale = ContentScale.Crop,
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.size(48.dp).clip(AppCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

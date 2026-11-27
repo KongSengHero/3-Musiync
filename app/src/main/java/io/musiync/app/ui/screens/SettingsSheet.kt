@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.theme.chrome
 import io.musiync.app.ui.icons.SfIcons
 import io.musiync.app.wear.WatchInstaller
@@ -1022,7 +1023,13 @@ fun SettingsScreen(
                 SegmentedControl(
                     options = listOf(stringResource(R.string.corners_square), stringResource(R.string.corners_round)),
                     selectedIndex = if (squareCorners) 0 else 1,
-                    onSelect = { AppSettings.setSquareCorners(it == 0) },
+                    onSelect = {
+                        if ((it == 0) != squareCorners) {
+                            AppSettings.setSquareCorners(it == 0)
+                            // Shapes are made once per screen: rebuild it so every one follows.
+                            (context as? android.app.Activity)?.recreate()
+                        }
+                    },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
@@ -1759,7 +1766,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .width(84.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(AppCornerShape(16.dp))
                                 .clickable {
                                     selectedIcon = option
                                     AppIcon.apply(context, option)
@@ -1778,7 +1785,7 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier
                                         .size(68.dp)
-                                        .clip(RoundedCornerShape(22.dp)),
+                                        .clip(AppCornerShape(22.dp)),
                                 )
                             } else {
                                 Image(
@@ -2394,7 +2401,7 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(14.dp)
+internal val GroupShape = AppCornerShape(14.dp)
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -2739,7 +2746,7 @@ internal fun Badge(text: String) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(AppCornerShape(5.dp))
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )

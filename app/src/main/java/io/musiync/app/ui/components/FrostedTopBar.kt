@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.appPillShape
 import io.musiync.app.ui.theme.chrome
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -463,7 +464,7 @@ private fun ActionsRow(modifier: Modifier, content: @Composable () -> Unit) {
  */
 @Composable
 private fun AccessoryPill(hazeState: HazeState?, content: @Composable () -> Unit) {
-    val shape = chrome(remember { SquirclePillShape() })
+    val shape = chrome(remember { appPillShape() })
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     Box(
         modifier = Modifier
@@ -510,7 +511,7 @@ private fun Modifier.artworkActionEdgePadding(): Modifier = layout { measurable,
 @Composable
 fun glassChipTrack(): Modifier? {
     if (!(LocalLiquidGlassEnabled.current && isGlassSupported())) return null
-    val shape = chrome(remember { SquirclePillShape() })
+    val shape = chrome(remember { appPillShape() })
     return artworkPageSurface(shape = shape, hazeState = null)
 }
 

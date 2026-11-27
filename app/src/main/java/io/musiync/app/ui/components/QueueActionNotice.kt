@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -57,7 +58,7 @@ fun QueueActionNoticeHost(
             Surface(
                 color = Color(0xFF282828),
                 contentColor = Color.White,
-                shape = RoundedCornerShape(5.dp),
+                shape = AppCornerShape(5.dp),
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()

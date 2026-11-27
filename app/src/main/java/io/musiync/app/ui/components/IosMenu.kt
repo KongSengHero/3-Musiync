@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.theme.chrome
 import android.provider.Settings
 import io.musiync.app.ui.player.PlayerBackHandler
@@ -165,10 +166,10 @@ fun iosMenuColors(): IosMenuColors {
 }
 
 /** The panel's silhouette: a large, continuously curved corner. */
-val IosMenuShape: Shape = RoundedCornerShape(30.dp).continuous()
+val IosMenuShape: Shape = AppCornerShape(30.dp).continuous()
 
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */
-private val IosMenuShadowShape: Shape = RoundedCornerShape(30.dp)
+private val IosMenuShadowShape: Shape = AppCornerShape(30.dp)
 
 /** Wide enough for "Remove from listening history" on one line or two. */
 val IosMenuWidth = 256.dp
@@ -269,63 +270,6 @@ fun IosMenuSeparator(colors: IosMenuColors = iosMenuColors()) {
     Spacer(Modifier.height(10.dp))
 }
 
-/** The tiles across the top of a menu: the actions reached for most, side by side. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun IosMenuQuickActions(content: @Composable RowScope.() -> Unit) {
-    // Mochy's grid: two big tiles a row; an odd one out takes the row's width.
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        maxItemsInEachRow = 2,
-        content = content,
-    )
-}
-
-/** One tile of [IosMenuQuickActions]: the glyph over a short label. */
-@Composable
-fun RowScope.IosMenuQuickAction(
-    icon: ImageVector,
-    label: String,
-    tint: Color? = null,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = iosMenuColors()
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val color = if (enabled) colors.label else colors.secondaryLabel
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .height(104.dp)
-            .clip(chrome(RoundedCornerShape(22.dp)))
-            .background(if (pressed) colors.pressed else colors.tile)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint ?: color,
-            modifier = Modifier.size(24.dp),
-        )
-        Text(
-            text = label,
-            color = color,
-            fontSize = 16.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
 /**
  * One line of an iOS-style menu: the glyph leading in a fixed column, so the
  * labels line up whether a row has one or not, then the label with an
@@ -357,7 +301,7 @@ fun IosMenuRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(chrome(RoundedCornerShape(20.dp)))
+            .clip(chrome(AppCornerShape(20.dp)))
             .background(if (pressed) colors.pressed else colors.tile)
             .then(
                 if (onClick != null) {
@@ -628,7 +572,7 @@ fun <T : Any> IosMenuPopover(
                         .align(Alignment.CenterHorizontally)
                         .padding(top = 10.dp, bottom = 8.dp)
                         .size(width = 40.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(AppCornerShape(2.dp))
                         .background(colors.secondaryLabel.copy(alpha = 0.45f)),
                 )
                 content(menuItem)
@@ -638,7 +582,7 @@ fun <T : Any> IosMenuPopover(
 }
 
 /** The sheet's silhouette: rounded across the top, flush with the screen's bottom. */
-val MenuSheetShape: Shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp).continuous()
+val MenuSheetShape: Shape = AppCornerShape(topStart = 30.dp, topEnd = 30.dp).continuous()
 
 /**
  * The sheet's head, as Mochy's: the item's picture beside its title and the
@@ -659,7 +603,7 @@ fun MenuSheetHeader(
             .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val shape = if (round) RoundedCornerShape(50) else RoundedCornerShape(12.dp)
+        val shape = if (round) AppCornerShape(50) else AppCornerShape(12.dp)
         AsyncImage(
             model = thumbnailUrl,
             contentDescription = null,

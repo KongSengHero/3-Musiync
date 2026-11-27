@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.icons.SfIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -332,7 +333,7 @@ private fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .height(50.dp)
             .alpha(if (enabled) 1f else 0.35f)
-            .clip(RoundedCornerShape(25.dp))
+            .clip(AppCornerShape(25.dp))
             .background(MaterialTheme.colorScheme.primary)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,

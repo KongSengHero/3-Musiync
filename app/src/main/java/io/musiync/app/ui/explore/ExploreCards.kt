@@ -2,6 +2,7 @@
 
 package io.musiync.app.ui.explore
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,7 +133,7 @@ fun ExploreCoverCard(
     circular: Boolean = false,
     size: Dp = ExploreCardSize,
 ) {
-    val shape = if (circular) CircleShape else RoundedCornerShape(ExploreCardCornerRadius)
+    val shape = if (circular) CircleShape else AppCornerShape(ExploreCardCornerRadius)
 
     Column(modifier = modifier.width(size)) {
         Box(
@@ -182,7 +183,7 @@ fun ExploreTrackRow(
     /** a chart's place, drawn big before the cover as Mochy's Most played does */
     rank: Int? = null,
 ) {
-    val coverShape = RoundedCornerShape((ExploreCardCornerRadius * 0.56f).coerceIn(0.dp, 20.dp))
+    val coverShape = AppCornerShape((ExploreCardCornerRadius * 0.56f).coerceIn(0.dp, 20.dp))
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -261,7 +262,7 @@ fun ExploreSectionBones(modifier: Modifier = Modifier) {
         ) {
             repeat(3) {
                 Column {
-                    Bone(width = size, height = size, shape = RoundedCornerShape(ExploreCardCornerRadius))
+                    Bone(width = size, height = size, shape = AppCornerShape(ExploreCardCornerRadius))
                     Spacer(Modifier.height(8.dp))
                     Bone(width = size * 0.62f, height = 15.dp)
                     Spacer(Modifier.height(3.dp))

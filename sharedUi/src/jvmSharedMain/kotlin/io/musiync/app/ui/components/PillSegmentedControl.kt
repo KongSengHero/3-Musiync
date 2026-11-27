@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.appPillShape
 import io.musiync.app.ui.theme.chrome
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
@@ -195,8 +196,8 @@ private fun Modifier.atX(x: Float): Modifier = layout { measurable, constraints 
     layout(placeable.width, placeable.height) { placeable.place(IntOffset(x.roundToInt(), 0)) }
 }
 
-private val TrackShape = SquirclePillShape()
-private val PillShape = SquirclePillShape()
+private val TrackShape = appPillShape()
+private val PillShape = appPillShape()
 
 /** Apple's tertiary fill: a grey at a quarter on dark and an eighth on light. */
 private val TRACK_FILL = Color(0xFF767680)

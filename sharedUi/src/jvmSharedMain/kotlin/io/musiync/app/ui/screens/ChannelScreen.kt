@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -389,7 +390,7 @@ private fun HeaderView(header: ChannelHeader, subscribed: Boolean?, onSubscribe:
                 model = it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(3.66f).clip(RoundedCornerShape(12.dp))
+                modifier = Modifier.fillMaxWidth().aspectRatio(3.66f).clip(AppCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             )
         }
@@ -492,7 +493,7 @@ private fun SortChips(chips: List<FeedChip>, selected: String?, onChip: (FeedChi
                 style = MaterialTheme.typography.titleMedium,
                 color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(AppCornerShape(8.dp))
                     .background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { if (!on) onChip(chip) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -546,8 +547,9 @@ private fun CompactPlaylistRow(list: ChannelItem.Playlist, onClick: () -> Unit) 
     )
 }
 
+/** One row of a youtube.com list: the thumbnail, its badge, the title and the lines under it. */
 @Composable
-private fun CompactRow(
+fun CompactRow(
     thumbnailUrl: String?,
     badge: String?,
     music: Boolean,
@@ -568,12 +570,12 @@ private fun CompactRow(
             if (stacked) {
                 Box(
                     Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(4.dp)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        .clip(AppCornerShape(topStart = 4.dp, topEnd = 4.dp))
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)),
                 )
             }
             Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(AppCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
@@ -582,7 +584,7 @@ private fun CompactRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
+                            .clip(AppCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         when {
@@ -691,7 +693,7 @@ private fun BigVideoTile(video: FeedVideo, actions: ChannelActions) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(AppCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             AsyncImage(video.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
@@ -700,7 +702,7 @@ private fun BigVideoTile(video: FeedVideo, actions: ChannelActions) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
+                        .clip(AppCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     if (video.isMusic) Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -750,7 +752,7 @@ private fun PostCard(post: ChannelItem.Post) {
                 modifier = Modifier.clickable { expanded = !expanded },
             )
             post.imageUrl?.let {
-                AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+                AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(AppCornerShape(12.dp)))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ThumbUp, null, tint = on, modifier = Modifier.size(20.dp))

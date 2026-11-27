@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -93,7 +94,7 @@ fun UpdateAvailableDialog(
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val state by AppUpdateChecker.download.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = AppCornerShape(ALERT_CORNER)
 
     Box(
         modifier = modifier
@@ -177,7 +178,7 @@ fun UpdateAvailableDialog(
                             .padding(top = 12.dp)
                             .fillMaxWidth()
                             .height(DOWNLOAD_ROW_HEIGHT)
-                            .clip(RoundedCornerShape(DOWNLOAD_ROW_HEIGHT / 2))
+                            .clip(AppCornerShape(DOWNLOAD_ROW_HEIGHT / 2))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
                     ) {
                         if (downloading != null && downloading.fraction > 0f) {
@@ -185,7 +186,7 @@ fun UpdateAvailableDialog(
                                 Modifier
                                     .fillMaxWidth(downloading.fraction)
                                     .height(DOWNLOAD_ROW_HEIGHT)
-                                    .clip(RoundedCornerShape(DOWNLOAD_ROW_HEIGHT / 2))
+                                    .clip(AppCornerShape(DOWNLOAD_ROW_HEIGHT / 2))
                                     .background(MaterialTheme.colorScheme.primary),
                             )
                         }

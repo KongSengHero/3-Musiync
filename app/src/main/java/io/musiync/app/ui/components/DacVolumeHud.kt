@@ -9,6 +9,7 @@
  */
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -251,8 +252,8 @@ fun DacVolumeHud(hazeState: HazeState) {
                     }
                     .width(width)
                     .fillMaxHeight()
-                    .shadow(10.dp, RoundedCornerShape(percent = 50), clip = false)
-                    .clip(RoundedCornerShape(percent = 50))
+                    .shadow(10.dp, AppCornerShape(percent = 50), clip = false)
+                    .clip(AppCornerShape(percent = 50))
                     .then(
                         if (reduceBlur) {
                             Modifier.background(Color(0xFF1C1C1E).copy(alpha = 0.82f))
@@ -265,7 +266,7 @@ fun DacVolumeHud(hazeState: HazeState) {
                             )
                         },
                     )
-                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(percent = 50))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), AppCornerShape(percent = 50))
                     .pointerInput(Unit) {
                         var start = 0f
                         var travelled = 0f

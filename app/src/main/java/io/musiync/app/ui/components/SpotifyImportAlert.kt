@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -149,7 +150,7 @@ fun SpotifyImportAlert(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 200.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(AppCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -209,7 +210,7 @@ fun SpotifyImportAlert(
                         val selected = lang == selectedLanguage
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(percent = 50))
+                                .clip(AppCornerShape(percent = 50))
                                 .background(
                                     if (selected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.surfaceVariant,
@@ -257,7 +258,7 @@ fun SpotifyImportAlert(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(percent = 50))
+                                    .clip(AppCornerShape(percent = 50))
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surfaceVariant,

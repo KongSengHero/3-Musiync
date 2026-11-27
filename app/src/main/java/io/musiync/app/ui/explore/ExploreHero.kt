@@ -3,6 +3,7 @@
 
 package io.musiync.app.ui.explore
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -492,7 +493,7 @@ private fun HeroPill(label: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .height(33.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(AppCornerShape(50))
             .background(HeroPillFill)
             .clickable(interactionSource = null, indication = HeroPillHighlight, role = Role.Button, onClick = onClick)
             .padding(horizontal = 17.dp),
@@ -562,7 +563,7 @@ private fun HeroBones() {
                 Spacer(Modifier.height(8.dp))
                 Bone(width = 220.dp, height = 22.dp)
                 Spacer(Modifier.height(13.dp))
-                Bone(width = 93.dp, height = 33.dp, shape = RoundedCornerShape(50))
+                Bone(width = 93.dp, height = 33.dp, shape = AppCornerShape(50))
             }
         }
     }

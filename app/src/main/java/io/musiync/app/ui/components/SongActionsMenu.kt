@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.icons.BrokenHeart
 import io.musiync.app.ui.icons.SfIcons
 import io.musiync.app.ui.components.trackArtSize
@@ -213,24 +214,18 @@ fun SongActionsMenu(
 
         // Short by default, Apple-style: the everyday actions up front, the
         // rest behind "More" until asked for.
-        run {
-            if (startsGroup()) IosMenuSeparator()
-            IosMenuQuickActions {
-                IosMenuQuickAction(icon = SfIcons.PlayNext, label = stringResource(R.string.play_next), onClick = onPlayNext)
-                IosMenuQuickAction(icon = SfIcons.PlayLast, label = stringResource(R.string.add_to_queue), onClick = onAddToQueue)
-                if (canRate) {
-                    IosMenuQuickAction(
-                        icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                        label = stringResource(R.string.like),
-                        tint = if (liked) palette.accent else null,
-                        onClick = onToggleLike,
-                    )
-                }
-                shareAction?.let {
-                    IosMenuQuickAction(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
-                }
-            }
+        if (startsGroup()) IosMenuSeparator()
+        ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
+        ActionRow(SfIcons.PlayLast, stringResource(R.string.add_to_queue), accent = palette.accent, onClick = onAddToQueue)
+        if (canRate) {
+            ActionRow(
+                icon = if (liked) SfIcons.StarFill else SfIcons.Star,
+                label = stringResource(R.string.like),
+                accent = palette.accent,
+                onClick = onToggleLike,
+            )
         }
+        shareAction?.let { ActionRow(SfIcons.Share, stringResource(R.string.share), accent = palette.accent, onClick = it) }
 
         // Leads the list whenever it's available: which recording is playing
         // is the one question that has to be answered before any of the rows
@@ -954,8 +949,8 @@ internal fun SheetTrackHeader(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .trackArtSize(52.dp, song.isVideo)
-                .clip(RoundedCornerShape(8.dp))
-                .thumbnailBorder(RoundedCornerShape(8.dp))
+                .clip(AppCornerShape(8.dp))
+                .thumbnailBorder(AppCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Spacer(Modifier.width(14.dp))

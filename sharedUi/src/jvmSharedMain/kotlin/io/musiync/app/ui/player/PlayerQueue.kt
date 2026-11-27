@@ -1,5 +1,6 @@
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import io.musiync.app.sharedui.resources.*
@@ -452,7 +453,7 @@ private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> U
         style = style,
         color = Color.White.copy(alpha = if (locked) 0.25f else 0.75f),
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(AppCornerShape(percent = 50))
             .clickable(enabled = !locked, onClick = onClear)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     )
@@ -739,7 +740,7 @@ private fun InlineQueueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppCornerShape(8.dp))
             .background(if (lifted) Color.White.copy(alpha = 0.06f) else Color.Transparent)
             // Disabled rather than ignored: a tap that ripples and then does
             // nothing reads as the app having missed it.
@@ -777,8 +778,8 @@ private fun InlineQueueRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .trackArtSize(44.dp, song.isVideo)
-                .clip(RoundedCornerShape(6.dp))
-                .thumbnailBorder(RoundedCornerShape(6.dp))
+                .clip(AppCornerShape(6.dp))
+                .thumbnailBorder(AppCornerShape(6.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
         )
         Spacer(Modifier.width(12.dp))

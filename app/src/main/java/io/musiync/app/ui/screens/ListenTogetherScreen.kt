@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.icons.SfIcons
 import android.content.Intent
 import android.text.format.DateFormat
@@ -689,7 +690,7 @@ private fun ServerConnectionLine(connection: ServerConnectionState) {
 private const val INVITE_SHEET_DELAY_MS = 1_000L
 
 /** The six cells of [PartyCodeField], and the Join button under them. */
-internal val CODE_CELL_SHAPE = RoundedCornerShape(12.dp)
+internal val CODE_CELL_SHAPE = AppCornerShape(12.dp)
 
 /**
  * The party code, entered as six cells rather than one box.
@@ -823,7 +824,7 @@ private fun CodeCell(
                     .size(width = 2.dp, height = 22.dp)
                     .background(
                         MaterialTheme.colorScheme.primary.copy(alpha = alpha),
-                        RoundedCornerShape(1.dp),
+                        AppCornerShape(1.dp),
                     ),
             )
         }

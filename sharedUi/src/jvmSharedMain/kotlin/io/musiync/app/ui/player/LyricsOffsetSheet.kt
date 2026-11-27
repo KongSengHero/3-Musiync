@@ -1,5 +1,6 @@
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -63,8 +64,8 @@ import dev.chrisbanes.haze.HazeState
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val DrawerShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-private val ControlShape = RoundedCornerShape(16.dp)
+private val DrawerShape = AppCornerShape(topStart = 26.dp, topEnd = 26.dp)
+private val ControlShape = AppCornerShape(16.dp)
 private val ScrimColor = Color.Black.copy(alpha = 0.5f)
 private val DrawerMaxWidth = 640.dp
 private const val StepMs = 100

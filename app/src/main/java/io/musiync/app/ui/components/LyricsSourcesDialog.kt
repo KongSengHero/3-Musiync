@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.R
 
 import androidx.compose.foundation.background
@@ -93,7 +94,7 @@ fun LyricsSourcesDialog(
     val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsStateWithLifecycle()
     val paxSenixApiKey by AppSettings.paxSenixApiKey.collectAsStateWithLifecycle()
     var showPaxSenixKeyDialog by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = AppCornerShape(ALERT_CORNER)
 
     Box(
         modifier = modifier

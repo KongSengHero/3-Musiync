@@ -1,5 +1,6 @@
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -114,7 +115,7 @@ internal fun AndroidLyricsShareSheet(
             val preview = Modifier
                 .fillMaxWidth((0.72f * ratio).coerceIn(0.36f, 0.92f))
                 .aspectRatio(ratio)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(AppCornerShape(18.dp))
             if (bitmap == null) {
                 Box(
                     modifier = preview

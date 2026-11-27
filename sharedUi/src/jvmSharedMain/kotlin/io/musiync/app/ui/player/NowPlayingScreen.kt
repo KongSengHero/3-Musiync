@@ -1,5 +1,6 @@
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -537,7 +538,7 @@ private class DockFrame {
     fun cornerShape(radius: Dp): Shape {
         if (radius != cornerRadius) {
             cornerRadius = radius
-            corner = RoundedCornerShape(radius)
+            corner = AppCornerShape(radius)
         }
         return corner
     }
@@ -563,7 +564,7 @@ private class DockFrame {
 private class LandscapeDockPose(val left: Float, val top: Float, val scale: Float)
 
 /** The placeholder tile's corners — one shape, not a new one every frame it moves. */
-private val TileShape = RoundedCornerShape(8.dp)
+private val TileShape = AppCornerShape(8.dp)
 
 /**
  * [content], for as long as [shown] says so.
@@ -2761,8 +2762,8 @@ fun NowPlayingScreen(
                                 .width(38.dp)
                                 .height(5.dp)
                                 .graphicsLayer { alpha = spotifyChromeAlpha }
-                                .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
-                                .clip(RoundedCornerShape(3.dp))
+                                .shadow(2.dp, AppCornerShape(3.dp), clip = false)
+                                .clip(AppCornerShape(3.dp))
                                 .additiveChrome(LocalPlayerChrome.current)
                                 .background(chromeWhite(0.70f)),
                         )
@@ -3630,7 +3631,7 @@ fun NowPlayingScreen(
                                         VideoLoadingBackdrop(
                                             Modifier
                                                 .fillMaxSize()
-                                                .clip(RoundedCornerShape(10.dp)),
+                                                .clip(AppCornerShape(10.dp)),
                                         )
                                     }
                                     MusicVideoSurface(
@@ -3639,7 +3640,7 @@ fun NowPlayingScreen(
                                         onRenderedChanged = { videoRendered = it },
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .clip(RoundedCornerShape(10.dp)),
+                                            .clip(AppCornerShape(10.dp)),
                                     )
                                     VideoCornerControls(
                                         fullscreen = false,

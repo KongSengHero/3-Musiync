@@ -1,5 +1,6 @@
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -227,7 +228,7 @@ internal fun VideoCornerControls(
         Box(
             modifier = Modifier
                 .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(AppCornerShape(8.dp))
                 .background(Color.Black.copy(alpha = 0.38f))
                 .clickable(onClick = onToggleFullscreen),
             contentAlignment = Alignment.Center,
@@ -260,7 +261,7 @@ private fun VideoQualityBox(onClick: () -> Unit) {
         modifier = Modifier
             .height(30.dp)
             .widthIn(min = 44.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppCornerShape(8.dp))
             .background(Color.Black.copy(alpha = 0.38f))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),

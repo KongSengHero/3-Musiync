@@ -1,5 +1,6 @@
 package io.musiync.app.ui.share
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.R
 import android.content.ContentValues
 import android.content.Context
@@ -88,7 +89,7 @@ internal fun ShareAction(
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(AppCornerShape(14.dp))
             .background(background.copy(alpha = if (enabled) 1f else 0.4f))
             .clickable(enabled = enabled, onClick = onClick)
             // The sides carried nothing but the label's own advance, so the

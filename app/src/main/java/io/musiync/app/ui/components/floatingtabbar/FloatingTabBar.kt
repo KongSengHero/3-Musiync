@@ -39,6 +39,7 @@
 
 package io.musiync.app.ui.components.floatingtabbar
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.theme.chrome
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -1288,10 +1289,10 @@ object FloatingTabBarDefaults {
      */
     @Composable
     fun shapes(
-        tabBarShape: Shape = chrome(RoundedCornerShape(100)),
-        tabShape: Shape = chrome(RoundedCornerShape(100)),
+        tabBarShape: Shape = chrome(AppCornerShape(100)),
+        tabShape: Shape = chrome(AppCornerShape(100)),
         standaloneTabShape: Shape = chrome(CircleShape),
-        accessoryShape: Shape = chrome(RoundedCornerShape(100)),
+        accessoryShape: Shape = chrome(AppCornerShape(100)),
     ): FloatingTabBarShapes = FloatingTabBarShapes(
         tabBarShape = tabBarShape,
         tabShape = tabShape,

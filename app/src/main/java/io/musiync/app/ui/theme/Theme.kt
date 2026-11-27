@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -153,21 +154,31 @@ private fun Typography.withFamily(family: FontFamily) = Typography(
     labelSmall = labelSmall.copy(fontFamily = family),
 )
 
+private val SquareShapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+)
+
 @Composable
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
     content: @Composable () -> Unit,
 ) {
+    val square by Corners.square.collectAsState()
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
+        // Material's own dialogs, sheets and buttons follow Appearance > Corners too.
+        shapes = if (square) SquareShapes else androidx.compose.material3.Shapes(),
         typography = when (font) {
             AppFont.DEFAULT -> BitChordTypography
             AppFont.LEGACY -> LegacyTypography
             AppFont.MONA_SANS -> MonaSansTypography
         },
     ) {
-        val square by Corners.square.collectAsState()
         CompositionLocalProvider(LocalSquareCorners provides square, content = content)
     }
 }

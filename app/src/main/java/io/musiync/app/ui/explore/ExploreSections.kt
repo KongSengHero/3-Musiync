@@ -3,6 +3,7 @@
 
 package io.musiync.app.ui.explore
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -47,7 +48,7 @@ import io.musiync.app.data.model.ShelfItem
 import io.musiync.app.data.model.TopPickMood
 import io.musiync.app.ui.screens.MoodTile
 
-private val CardShape = RoundedCornerShape(ExploreCardCornerRadius)
+private val CardShape = AppCornerShape(ExploreCardCornerRadius)
 private val BigCardSize = 180.dp
 private val ReleaseCardSize = 160.dp
 private val HitsCardSize = 160.dp

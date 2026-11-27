@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import io.musiync.app.ui.theme.chrome
 import io.musiync.app.R
 
@@ -400,7 +401,7 @@ fun MiniPlayer(
     // height if the row's contents ever change it — which is what keeps a pill
     // a pill instead of a rounded rectangle. Same idiom as [FloatingBottomBar]
     // directly below it, so the two shapes are the same family.
-    val shape = chrome(RoundedCornerShape(percent = 50))
+    val shape = chrome(AppCornerShape(percent = 50))
     Box(
         modifier = modifier
             .padding(horizontal = BAR_GUTTER)
@@ -455,8 +456,8 @@ fun MiniPlayer(
                 modifier = Modifier
                     .size(width = artWidth, height = 40.dp)
                     .playerDockArt(dock, ART_CORNER)
-                    .clip(RoundedCornerShape(ART_CORNER))
-                    .thumbnailBorder(RoundedCornerShape(ART_CORNER))
+                    .clip(AppCornerShape(ART_CORNER))
+                    .thumbnailBorder(AppCornerShape(ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(

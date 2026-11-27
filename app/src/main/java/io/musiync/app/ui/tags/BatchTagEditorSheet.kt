@@ -1,5 +1,6 @@
 package io.musiync.app.ui.tags
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.app.Activity
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -154,7 +155,7 @@ fun BatchTagEditorSheet(songs: List<Song>, onDismiss: () -> Unit, onSaved: () ->
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val bitmap = remember(cover) { cover?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
-                val box = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                val box = Modifier.size(72.dp).clip(AppCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                 if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = box) else Box(box)
                 Column {
                     OutlinedButton(onClick = { pickCover.launch("image/*") }, enabled = !saving) {

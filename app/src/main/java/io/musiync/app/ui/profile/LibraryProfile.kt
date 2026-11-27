@@ -6,6 +6,7 @@
 
 package io.musiync.app.ui.profile
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -180,7 +181,7 @@ internal fun LibraryProfileHeader(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(AppCornerShape(26.dp))
                 .background(HeaderGrey)
                 .profileDots(color = { HeaderDots })
                 .padding(horizontal = 18.dp, vertical = 26.dp),
@@ -288,7 +289,7 @@ private fun ListeningTimeCard(totalMs: Long, onOpenProfile: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(AppCornerShape(22.dp))
             .background(PageCard)
             .clickable(onClick = onOpenProfile)
             .padding(20.dp),

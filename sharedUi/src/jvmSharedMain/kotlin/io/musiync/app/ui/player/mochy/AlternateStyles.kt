@@ -3,6 +3,7 @@
 // rather than Mochy's player connection, carousel and lyrics engine.
 package io.musiync.app.ui.player.mochy
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -448,7 +449,7 @@ private fun TimelineStyle(state: StyleState, colors: AmbientColors, position: ()
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(icon)
-                    .clip(RoundedCornerShape(icon * 0.26f))
+                    .clip(AppCornerShape(icon * 0.26f))
                     .background(Color.White.copy(alpha = 0.08f)),
             )
             Spacer(Modifier.width(12.dp))

@@ -1,6 +1,7 @@
 // After Mochy Music (GPLv3): ui/player/flagship/FlagshipBottomBar.kt and PagesPill.kt
 package io.musiync.app.ui.player
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,7 +76,7 @@ internal fun FlagshipPills(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .weight(1f, fill = false)
-                .clip(RoundedCornerShape(50))
+                .clip(AppCornerShape(50))
                 .background(PillFill)
                 .clickable(onClick = if (badge.inParty) onOpenMembers else onOpenOutput)
                 .height(PillHeight)
@@ -101,7 +102,7 @@ internal fun FlagshipPills(
         Spacer(Modifier.width(12.dp))
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(50))
+                .clip(AppCornerShape(50))
                 .background(PillFill)
                 .height(PillHeight),
         ) {
@@ -137,7 +138,7 @@ private fun PageHalf(icon: ImageVector, description: String, lit: Boolean, onCli
         modifier = Modifier
             .fillMaxHeight()
             .width(50.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(AppCornerShape(50))
             .background(fill)
             .clickable(onClick = onClick),
     ) {

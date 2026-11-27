@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -752,7 +753,7 @@ private fun Details(
                 val first = comments?.comments?.firstOrNull()
                 Column(
                     Modifier.padding(horizontal = PAGE_GUTTER, vertical = 14.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .clip(AppCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                         .clickable { onOpen(Panel.COMMENTS) }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -797,7 +798,7 @@ private fun Details(
         if (info.playlist == null && upNext != null) {
             Row(
                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(PAGE_GUTTER).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .padding(PAGE_GUTTER).fillMaxWidth().clip(AppCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(Panel.QUEUE) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -816,7 +817,7 @@ private fun Details(
             val next = list.videos.getOrNull(list.currentIndex + 1)
             Row(
                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(PAGE_GUTTER).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .padding(PAGE_GUTTER).fillMaxWidth().clip(AppCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(Panel.QUEUE) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -906,7 +907,7 @@ private fun PanelFrame(onClose: () -> Unit, content: @Composable () -> Unit) {
         Modifier.fillMaxSize()
             .onSizeChanged { height = it.height }
             .graphicsLayer { translationY = dragPx }
-            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .clip(AppCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .background(MaterialTheme.colorScheme.background)
             .draggable(
                 state = rememberDraggableState { delta -> dragPx = (dragPx + delta).coerceAtLeast(0f) },
@@ -1007,7 +1008,7 @@ private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long
         info.description?.takeIf { it.isNotBlank() }?.let { text ->
             item(key = "text") {
                 Column(
-                    Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 16.dp).fillMaxWidth().clip(AppCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                         // The whole box opens it, not only "...more"; open, it folds back up.
                         .clickable { all = !all }.animateContentSize().padding(14.dp),
@@ -1033,13 +1034,13 @@ private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long
                         Column(Modifier.width(156.dp).clickable { seekMs(c.startMs) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             AsyncImage(
                                 c.thumbnailUrl, null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(AppCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .then(if (c == current) Modifier.border(2.dp, on, RoundedCornerShape(8.dp)) else Modifier),
+                                    .then(if (c == current) Modifier.border(2.dp, on, AppCornerShape(8.dp)) else Modifier),
                             )
                             Text(
                                 clock(c.startMs), fontSize = 12.sp, color = LinkBlue,
-                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(LinkBlue.copy(alpha = 0.15f)).padding(horizontal = 4.dp, vertical = 1.dp),
+                                modifier = Modifier.clip(AppCornerShape(4.dp)).background(LinkBlue.copy(alpha = 0.15f)).padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                             Text(c.title, fontSize = 14.sp, lineHeight = 18.sp, color = on, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
@@ -1056,10 +1057,10 @@ private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long
                     LazyRow(contentPadding = PaddingValues(horizontal = PAGE_GUTTER), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(section.items) { a ->
                             Column(
-                                Modifier.width(132.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(10.dp),
+                                Modifier.width(132.dp).clip(AppCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                AsyncImage(a.imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
+                                AsyncImage(a.imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(AppCornerShape(8.dp)))
                                 Text(a.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 a.subtitle?.let { Text(it, fontSize = 12.sp, color = dim, maxLines = 1) }
                             }
@@ -1074,7 +1075,7 @@ private fun DescriptionPanel(info: WatchInfo, player: WatchPlayer, seekMs: (Long
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        modifier.clip(AppCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1148,7 +1149,7 @@ private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, seekMs: (
                 Text(
                     chip.title, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.clip(AppCornerShape(8.dp))
                         .background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant)
                         .clickable {
                             val token = chip.token ?: return@clickable
@@ -1334,11 +1335,11 @@ private fun QueuePanel(info: WatchInfo, videoId: String, actions: WatchActions, 
                         .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(AppCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                         AsyncImage(video.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
                         video.durationText?.let {
                             Text(it, style = MaterialTheme.typography.labelMedium, color = Color.White,
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(4.dp))
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(AppCornerShape(4.dp))
                                     .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp))
                         }
                     }

@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.AppCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Image
@@ -75,7 +76,7 @@ fun QrCode(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(AppCornerShape(16.dp))
             // Painted even before the code is ready, so the sheet does not
             // reflow around a square appearing a frame or two in.
             .background(background)

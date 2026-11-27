@@ -93,6 +93,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import io.musiync.app.ui.components.MessageState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
 import io.musiync.app.ui.components.PAGE_GUTTER
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -191,7 +194,6 @@ import io.musiync.app.ui.screens.DiscordDialog
 import io.musiync.app.ui.screens.DiscordDialogHost
 import io.musiync.app.ui.screens.DiscordScreen
 import io.musiync.app.ui.screens.EqualizerScreen
-import io.musiync.app.ui.screens.HistoryScreen
 import io.musiync.app.ui.profile.LibraryProfileHeader
 import io.musiync.app.ui.profile.LibraryProfileOverlay
 import io.musiync.app.ui.profile.libraryProfilePage
@@ -940,6 +942,8 @@ private fun BitChordApp(
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     // Height of the chip rows under the search bar; see the bar's belowBar.
     var barChipsHeight by remember { mutableStateOf(0.dp) }
+    // Watch history: 0 = YouTube, 1 = Musiync.
+    var historySection by rememberSaveable { mutableIntStateOf(0) }
     // Every submitted search is a page of its own. From the entry page the
     // entry page is replaced, so one Back leaves search instead of landing
     // on an empty field.
@@ -3195,50 +3199,43 @@ private fun BitChordApp(
                     val pageContent: @Composable () -> Unit = {
                         if (pageRoute == AppRoute.History) {
                             // Watch history: youtube.com's own list, and this phone's record of what played.
-                            var section by rememberSaveable { mutableIntStateOf(0) }
                             val direction = LocalLayoutDirection.current
                             val sectionPadding = PaddingValues(
                                 start = listPadding.calculateStartPadding(direction),
                                 end = listPadding.calculateEndPadding(direction),
-                                top = listPadding.calculateTopPadding() + 58.dp,
+                                top = listPadding.calculateTopPadding() + barChipsHeight,
                                 bottom = listPadding.calculateBottomPadding(),
                             )
-                            Box(Modifier.fillMaxSize()) {
-                                if (section == 0) {
-                                    YouTubeListScreen(
-                                        browseId = "FEhistory",
-                                        actions = channelActions,
-                                        contentPadding = sectionPadding,
-                                    )
-                                } else {
-                                    val played by io.musiync.app.data.stats.PlayHistory.entries.collectAsStateWithLifecycle()
-                                    val emptyText = stringResource(R.string.musiync_history_empty)
-                                    val localState = remember(played, emptyText) {
-                                        if (played.isEmpty()) UiState.Error(emptyText)
-                                        else UiState.Success(played.map { it.toSong() })
-                                    }
-                                    HistoryScreen(
-                                        state = localState,
-                                        listState = historyListState,
-                                        currentSong = player.song,
-                                        isPlaying = player.isPlaying,
-                                        onSongClick = { songs, index ->
-                                            playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
-                                        },
-                                        onSongLongPress = { song -> openSongMenu(song) },
-                                        onSongSwipe = onSongSwipe,
-                                        onRetry = null,
-                                        contentPadding = sectionPadding,
-                                    )
-                                }
-                                io.musiync.app.ui.components.PillSegmentedControl(
-                                    options = listOf(stringResource(R.string.youtube_history), stringResource(R.string.musiync_history)),
-                                    selectedIndex = section,
-                                    onSelect = { section = it },
-                                    modifier = Modifier
-                                        .padding(top = listPadding.calculateTopPadding() + 6.dp)
-                                        .padding(horizontal = PAGE_GUTTER),
+                            if (historySection == 0) {
+                                YouTubeListScreen(
+                                    browseId = "FEhistory",
+                                    actions = channelActions,
+                                    contentPadding = sectionPadding,
                                 )
+                            } else {
+                                val played by io.musiync.app.data.stats.PlayHistory.entries.collectAsStateWithLifecycle()
+                                val songs = remember(played) { played.map { it.toSong() } }
+                                // The same rows as the YouTube list, so the two sections read alike.
+                                LazyColumn(state = historyListState, contentPadding = sectionPadding, modifier = Modifier.fillMaxSize()) {
+                                    if (played.isEmpty()) {
+                                        item(key = "empty") { MessageState(message = stringResource(R.string.musiync_history_empty)) }
+                                    }
+                                    itemsIndexed(played, key = { index, e -> "$index:${e.videoId}" }) { index, entry ->
+                                        io.musiync.app.ui.screens.CompactRow(
+                                            thumbnailUrl = entry.thumbnailUrl,
+                                            badge = entry.durationText,
+                                            music = !entry.isVideo,
+                                            stacked = false,
+                                            title = entry.title,
+                                            lines = listOfNotNull(
+                                                entry.artist.takeIf { it.isNotBlank() },
+                                                android.text.format.DateUtils.getRelativeTimeSpanString(entry.playedAt).toString(),
+                                            ),
+                                            onClick = { playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY)) },
+                                            onMore = { openSongMenu(songs[index]) },
+                                        )
+                                    }
+                                }
                             }
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
@@ -3941,7 +3938,7 @@ private fun BitChordApp(
                 if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
-                        extraHeight = if (route is AppRoute.Search || homeChipsShown) barChipsHeight else 0.dp,
+                        extraHeight = if (route is AppRoute.Search || route == AppRoute.History || homeChipsShown) barChipsHeight else 0.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .rotate(180f)
@@ -3951,7 +3948,7 @@ private fun BitChordApp(
                     TopFadeBlur(
                         hazeState = hazeState,
                         pageColor = chromePageColor,
-                        extraHeight = if (route is AppRoute.Search || homeChipsShown) barChipsHeight else 0.dp,
+                        extraHeight = if (route is AppRoute.Search || route == AppRoute.History || homeChipsShown) barChipsHeight else 0.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .graphicsLayer { alpha = topFadeAlpha },
@@ -4060,7 +4057,20 @@ private fun BitChordApp(
                     // Search's source switcher and YouTube filters ride in the
                     // bar, under the field, so Liquid Glass can sample the
                     // results scrolling beneath them like the field's pill.
-                    belowBar = if (route is AppRoute.Channel && channelTabsBar != null) {
+                    belowBar = if (route == AppRoute.History) {
+                        {
+                            val density = LocalDensity.current
+                            PillSegmentedControl(
+                                options = listOf(stringResource(R.string.youtube_history), stringResource(R.string.musiync_history)),
+                                selectedIndex = historySection,
+                                onSelect = { historySection = it },
+                                track = glassChipTrack(),
+                                modifier = Modifier.onSizeChanged {
+                                    barChipsHeight = with(density) { it.height.toDp() }.let { h -> if (h > 0.dp) h + 8.dp else 0.dp }
+                                },
+                            )
+                        }
+                    } else if (route is AppRoute.Channel && channelTabsBar != null) {
                         {
                             channelTabsBar?.let { bar ->
                                 PillSegmentedControl(

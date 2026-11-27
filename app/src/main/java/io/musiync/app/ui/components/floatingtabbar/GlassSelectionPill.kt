@@ -11,6 +11,7 @@
  */
 package io.musiync.app.ui.components.floatingtabbar
 
+import io.musiync.app.ui.theme.AppCornerShape
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -503,7 +504,7 @@ internal fun FlatSelectionPill(
     color: Color,
     modifier: Modifier,
 ) {
-    val shape = remember { RoundedCornerShape(percent = 50) }
+    val shape = remember { AppCornerShape(percent = 50) }
     Box(modifier.background(color, shape))
 }
 
@@ -530,7 +531,7 @@ internal fun GlassSelectionPill(
     modifier: Modifier,
 ) {
     val page = LocalAppBackdrop.current
-    val shape = remember { RoundedCornerShape(percent = 50) }
+    val shape = remember { AppCornerShape(percent = 50) }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val backdrop = remember(page, barGlass, tabRow, fillColor, glassPerformance) {
         SelectionPillBackdrop(page, barGlass, tabRow) {
