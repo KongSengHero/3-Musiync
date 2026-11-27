@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.chrome
 import android.provider.Settings
 import io.musiync.app.ui.player.PlayerBackHandler
 import io.musiync.app.ui.player.additiveChrome
@@ -198,6 +199,7 @@ fun Modifier.iosMenuPanel(
     castsShadow: Boolean = true,
     shape: Shape = IosMenuShape,
 ): Modifier {
+    @Suppress("NAME_SHADOWING") val shape = chrome(shape)
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val blurs = translucent && !reduceDynamicBlur
@@ -300,7 +302,7 @@ fun RowScope.IosMenuQuickAction(
         modifier = Modifier
             .weight(1f)
             .height(104.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(chrome(RoundedCornerShape(22.dp)))
             .background(if (pressed) colors.pressed else colors.tile)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -355,7 +357,7 @@ fun IosMenuRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(chrome(RoundedCornerShape(20.dp)))
             .background(if (pressed) colors.pressed else colors.tile)
             .then(
                 if (onClick != null) {

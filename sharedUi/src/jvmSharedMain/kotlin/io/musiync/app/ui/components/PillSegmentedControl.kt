@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.chrome
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -81,7 +82,7 @@ fun PillSegmentedControl(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .then(track ?: Modifier.clip(TrackShape).background(trackColor)),
+            .then(track ?: Modifier.clip(chrome(TrackShape)).background(trackColor)),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }
@@ -156,7 +157,7 @@ fun PillSegmentedControl(
                                     placeable.place(pillStart.roundToInt(), 0)
                                 }
                             }
-                            .clip(PillShape)
+                            .clip(chrome(PillShape))
                             .background(pillColor),
                     )
                 }

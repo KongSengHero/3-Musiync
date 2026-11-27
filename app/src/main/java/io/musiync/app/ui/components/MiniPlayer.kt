@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.chrome
 import io.musiync.app.R
 
 import androidx.compose.foundation.background
@@ -399,7 +400,7 @@ fun MiniPlayer(
     // height if the row's contents ever change it — which is what keeps a pill
     // a pill instead of a rounded rectangle. Same idiom as [FloatingBottomBar]
     // directly below it, so the two shapes are the same family.
-    val shape = RoundedCornerShape(percent = 50)
+    val shape = chrome(RoundedCornerShape(percent = 50))
     Box(
         modifier = modifier
             .padding(horizontal = BAR_GUTTER)

@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.chrome
 import io.musiync.app.ui.icons.SfIcons
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -413,7 +414,7 @@ private fun DiscordAccountCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
+            .clip(chrome(GroupShape))
             .background(cardColor)
             .then(if (connected) Modifier else Modifier.clickable(onClick = onConnect))
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -506,7 +507,7 @@ private fun NoticeCard(text: String, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(GroupShape)
+                .clip(chrome(GroupShape))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
         ) {

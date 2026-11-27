@@ -1,5 +1,6 @@
 package io.musiync.app.ui.screens
 
+import io.musiync.app.ui.theme.chrome
 import io.musiync.app.ui.icons.SfIcons
 import io.musiync.app.wear.WatchInstaller
 import android.content.Context
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOff
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness4
+import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -331,6 +333,7 @@ fun SettingsScreen(
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
+    val squareCorners by io.musiync.app.ui.theme.Corners.square.collectAsStateWithLifecycle()
 
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
@@ -1010,6 +1013,16 @@ fun SettingsScreen(
                     options = ThemeMode.entries.map { it.localizedLabel() },
                     selectedIndex = ThemeMode.entries.indexOf(theme),
                     onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            val cornersTitle = stringResource(R.string.corners)
+            row(cornersTitle, "square", "round", "radius", "shape") {
+                SettingsRow(icon = Icons.Rounded.CropSquare, title = cornersTitle)
+                SegmentedControl(
+                    options = listOf(stringResource(R.string.corners_square), stringResource(R.string.corners_round)),
+                    selectedIndex = if (squareCorners) 0 else 1,
+                    onSelect = { AppSettings.setSquareCorners(it == 0) },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
@@ -2204,7 +2217,7 @@ internal fun AccountCard(
                 } else {
                     Modifier
                         .padding(horizontal = GROUP_INSET)
-                        .clip(GroupShape)
+                        .clip(chrome(GroupShape))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 },
             )
@@ -2541,7 +2554,7 @@ internal fun SettingsGroup(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
+            .clip(chrome(GroupShape))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         content()

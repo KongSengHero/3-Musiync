@@ -7,6 +7,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -163,8 +166,10 @@ fun BitChordTheme(
             AppFont.LEGACY -> LegacyTypography
             AppFont.MONA_SANS -> MonaSansTypography
         },
-        content = content,
-    )
+    ) {
+        val square by Corners.square.collectAsState()
+        CompositionLocalProvider(LocalSquareCorners provides square, content = content)
+    }
 }
 
 /**

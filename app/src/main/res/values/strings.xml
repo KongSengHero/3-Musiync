@@ -1381,4 +1381,7 @@
     <string name="player_cover_disc_big_label">Big disc, label</string>
     <string name="player_cover_disc_album">Disc and sleeve</string>
     <string name="player_cover_turntable">Turntable</string>
+    <string name="corners">Corners</string>
+    <string name="corners_square">Square</string>
+    <string name="corners_round">Round</string>
 </resources>

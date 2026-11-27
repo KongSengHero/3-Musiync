@@ -1,5 +1,6 @@
 package io.musiync.app.ui.components
 
+import io.musiync.app.ui.theme.chrome
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -365,7 +366,7 @@ private fun ArtworkPageBackButton(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
 ) {
-    val shape = CircleShape
+    val shape = chrome(CircleShape)
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val contentColor = if (useLiquidGlass && !reduceDynamicBlur) {
@@ -397,7 +398,7 @@ private fun ArtworkPageActions(
 ) {
     ActionsRow(
         modifier = modifier
-            .then(artworkPageSurface(shape = CircleShape, hazeState = hazeState))
+            .then(artworkPageSurface(shape = chrome(CircleShape), hazeState = hazeState))
             // Keep the right edge fixed while a new action opens room to its
             // left. The surface itself therefore grows instead of jumping to
             // its new width in a single frame.
@@ -462,7 +463,7 @@ private fun ActionsRow(modifier: Modifier, content: @Composable () -> Unit) {
  */
 @Composable
 private fun AccessoryPill(hazeState: HazeState?, content: @Composable () -> Unit) {
-    val shape = remember { SquirclePillShape() }
+    val shape = chrome(remember { SquirclePillShape() })
     val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     Box(
         modifier = Modifier
@@ -509,7 +510,7 @@ private fun Modifier.artworkActionEdgePadding(): Modifier = layout { measurable,
 @Composable
 fun glassChipTrack(): Modifier? {
     if (!(LocalLiquidGlassEnabled.current && isGlassSupported())) return null
-    val shape = remember { SquirclePillShape() }
+    val shape = chrome(remember { SquirclePillShape() })
     return artworkPageSurface(shape = shape, hazeState = null)
 }
 
