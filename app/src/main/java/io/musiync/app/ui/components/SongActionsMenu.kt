@@ -189,6 +189,7 @@ fun SongActionsMenu(
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
+    var expanded by remember(song.videoId) { mutableStateOf(false) }
     // A menu has no pages to swap, so Song Info opens as a dialog.
     if (showingSongInfo) SongInfoDialog(song) { showingSongInfo = false }
     // Neutral rather than the sleeve's colours: the panel floats over the page
@@ -210,32 +211,19 @@ fun SongActionsMenu(
         val canRate = isOffline || signedIn
         val shareAction = onShare?.takeIf { !isOffline }
 
-        // Leads with the actions it is opened for most, as tiles: the rating
-        // — kept up after a tap, so the new state shows in place — and Share.
+        // Short by default, Apple-style: the everyday actions up front, the
+        // rest behind "More" until asked for.
         run {
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
-                IosMenuQuickAction(
-                    icon = SfIcons.Radio,
-                    label = stringResource(R.string.start_radio),
-                    onClick = onStartRadio,
-                )
+                IosMenuQuickAction(icon = SfIcons.PlayNext, label = stringResource(R.string.play_next), onClick = onPlayNext)
+                IosMenuQuickAction(icon = SfIcons.PlayLast, label = stringResource(R.string.add_to_queue), onClick = onAddToQueue)
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
                         label = stringResource(R.string.like),
                         tint = if (liked) palette.accent else null,
                         onClick = onToggleLike,
-                    )
-                }
-                // No dislike for a device file: there is no recommendation
-                // feed on the device for one to steer.
-                if (signedIn && !isOffline) {
-                    IosMenuQuickAction(
-                        icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
-                        label = stringResource(R.string.dislike),
-                        tint = if (disliked) palette.accent else null,
-                        onClick = onToggleDislike,
                     )
                 }
                 shareAction?.let {
@@ -291,56 +279,24 @@ fun SongActionsMenu(
             }
         }
 
-        // The account's rows, or for a local file or download the offline
-        // player's own pair: a heart that files the track under this device's
-        // Liked playlist, and the device's playlists. [likeStatus] is that
-        // playlist's answer there, not YouTube's, and neither needs an account.
+        // What the menu was most likely opened for, plus where the track lives.
+        if (startsGroup()) IosMenuSeparator()
         if (canRate) {
-            if (startsGroup()) IosMenuSeparator()
             ActionRow(
                 icon = SfIcons.AddToPlaylist,
                 label = stringResource(R.string.add_to_playlist),
                 accent = palette.accent,
                 onClick = onAddToPlaylist,
             )
-            onRemoveFromPlaylist?.let {
-                ActionRow(
-                    icon = SfIcons.RemoveFromPlaylist,
-                    label = stringResource(R.string.remove_from_playlist),
-                    accent = palette.accent,
-                    onClick = it,
-                )
-            }
         }
-
-        // Where the track goes next, and what is kept of it. The file rows
-        // ride in this group rather than one of their own because for a
-        // device file they can all be absent, and a group may not be empty.
-        if (startsGroup()) IosMenuSeparator()
-        ActionRow(
-            icon = SfIcons.PlayNext,
-            label = stringResource(R.string.play_next),
-            accent = palette.accent,
-            onClick = onPlayNext,
-        )
-        ActionRow(
-            icon = SfIcons.PlayLast,
-            label = stringResource(R.string.add_to_queue),
-            accent = palette.accent,
-            onClick = onAddToQueue,
-        )
-        DownloadRow(song, palette, isOffline, onDownload)
-        onRemoveFromCache?.let {
+        // Contextual: shown only where the menu was opened from that list, so kept up front.
+        onRemoveFromPlaylist?.let {
             ActionRow(
-                icon = SfIcons.Trash,
-                label = stringResource(R.string.remove_from_cache),
+                icon = SfIcons.RemoveFromPlaylist,
+                label = stringResource(R.string.remove_from_playlist),
                 accent = palette.accent,
                 onClick = it,
             )
-        }
-        WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
-        onEditTags?.let {
-            ActionRow(icon = SfIcons.Pencil, label = "Edit tags", accent = palette.accent, onClick = it)
         }
         onRemoveFromHistory?.let {
             ActionRow(
@@ -350,8 +306,9 @@ fun SongActionsMenu(
                 onClick = it,
             )
         }
+        DownloadRow(song, palette, isOffline, onDownload)
 
-        if (startsGroup()) IosMenuSeparator()
+        if ((song.albumId != null || song.artistId != null || resolvingLinks) && startsGroup()) IosMenuSeparator()
         // Names where each one leads under it, as a menu's "Go to" does.
         when (val id = song.albumId) {
             null -> if (resolvingLinks) {
@@ -375,14 +332,41 @@ fun SongActionsMenu(
                 description = song.artist.takeIf { it.isNotBlank() },
             ) { onOpenArtist(id) }
         }
-        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
-            showingSongInfo = true
-        }
 
-        // The player's own: about the track playing right now rather than
-        // about the song as a thing in a library.
-        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
-            if (startsGroup()) IosMenuSeparator()
+        if (startsGroup()) IosMenuSeparator()
+        if (!expanded) {
+            ActionRow(SfIcons.Miscellaneous, stringResource(R.string.more), accent = palette.accent) { expanded = true }
+        } else {
+            ActionRow(
+                icon = SfIcons.Radio,
+                label = stringResource(R.string.start_radio),
+                accent = palette.accent,
+                onClick = onStartRadio,
+            )
+            // No dislike for a device file: there is no recommendation feed on the device for one to steer.
+            if (signedIn && !isOffline) {
+                ActionRow(
+                    icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
+                    label = stringResource(R.string.dislike),
+                    accent = palette.accent,
+                    onClick = onToggleDislike,
+                )
+            }
+            onRemoveFromCache?.let {
+                ActionRow(
+                    icon = SfIcons.Trash,
+                    label = stringResource(R.string.remove_from_cache),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
+            onEditTags?.let {
+                ActionRow(icon = SfIcons.Pencil, label = "Edit tags", accent = palette.accent, onClick = it)
+            }
+            ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
+                showingSongInfo = true
+            }
             if (showSleepTimer) {
                 ActionRow(
                     icon = SfIcons.SleepTimer,
