@@ -39,7 +39,7 @@ fun HistoryScreen(
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
     onSongSwipe: (Song) -> Unit,
-    onRetry: () -> Unit,
+    onRetry: (() -> Unit)?,
     contentPadding: PaddingValues,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
@@ -56,7 +56,7 @@ fun HistoryScreen(
             is UiState.Error -> item(key = "history:message") {
                 MessageState(
                     message = state.message,
-                    actionLabel = stringResource(R.string.try_again),
+                    actionLabel = onRetry?.let { stringResource(R.string.try_again) },
                     onAction = onRetry,
                 )
             }

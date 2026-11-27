@@ -93,6 +93,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import io.musiync.app.ui.components.PAGE_GUTTER
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -2277,7 +2281,9 @@ private fun BitChordApp(
     // card opens the same way from either.
     val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
         item.browseId?.let { id ->
-            if (id.startsWith(YOUTUBE_LINK)) {
+            if (id == YOUTUBE_LINK + "FEhistory") {
+                navigator.push(AppRoute.History)
+            } else if (id.startsWith(YOUTUBE_LINK)) {
                 navigator.push(AppRoute.YouTubeList(id.removePrefix(YOUTUBE_LINK), item.title))
                 return@let
             }
@@ -2812,10 +2818,7 @@ private fun BitChordApp(
                     }
                     PlaybackSourceType.HOME -> selectTab(TAB_HOME)
                     PlaybackSourceType.SEARCH -> navigator.push(AppRoute.Search(viewModel.query.value.trim()))
-                    PlaybackSourceType.HISTORY -> {
-                        navigator.push(AppRoute.History)
-                        viewModel.loadHistory()
-                    }
+                    PlaybackSourceType.HISTORY -> navigator.push(AppRoute.History)
                     // The Replay page is gone; queues saved from it open Library.
                     PlaybackSourceType.REPLAY -> selectTab(TAB_LIBRARY)
                     PlaybackSourceType.EXPLORE -> selectTab(TAB_EXPLORE)
@@ -3191,22 +3194,52 @@ private fun BitChordApp(
                     }
                     val pageContent: @Composable () -> Unit = {
                         if (pageRoute == AppRoute.History) {
-                            HistoryScreen(
-                                state = historyState,
-                                listState = historyListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                onSongClick = { songs, index ->
-                                    playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
-                                },
-                                onSongLongPress = { song ->
-                                    menuFromHistory = true
-                                    openSongMenu(song)
-                                },
-                                onSongSwipe = onSongSwipe,
-                                onRetry = viewModel::loadHistory,
-                                contentPadding = listPadding,
+                            // Watch history: youtube.com's own list, and this phone's record of what played.
+                            var section by rememberSaveable { mutableIntStateOf(0) }
+                            val direction = LocalLayoutDirection.current
+                            val sectionPadding = PaddingValues(
+                                start = listPadding.calculateStartPadding(direction),
+                                end = listPadding.calculateEndPadding(direction),
+                                top = listPadding.calculateTopPadding() + 58.dp,
+                                bottom = listPadding.calculateBottomPadding(),
                             )
+                            Box(Modifier.fillMaxSize()) {
+                                if (section == 0) {
+                                    YouTubeListScreen(
+                                        browseId = "FEhistory",
+                                        actions = channelActions,
+                                        contentPadding = sectionPadding,
+                                    )
+                                } else {
+                                    val played by io.musiync.app.data.stats.PlayHistory.entries.collectAsStateWithLifecycle()
+                                    val emptyText = stringResource(R.string.musiync_history_empty)
+                                    val localState = remember(played, emptyText) {
+                                        if (played.isEmpty()) UiState.Error(emptyText)
+                                        else UiState.Success(played.map { it.toSong() })
+                                    }
+                                    HistoryScreen(
+                                        state = localState,
+                                        listState = historyListState,
+                                        currentSong = player.song,
+                                        isPlaying = player.isPlaying,
+                                        onSongClick = { songs, index ->
+                                            playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
+                                        },
+                                        onSongLongPress = { song -> openSongMenu(song) },
+                                        onSongSwipe = onSongSwipe,
+                                        onRetry = null,
+                                        contentPadding = sectionPadding,
+                                    )
+                                }
+                                io.musiync.app.ui.components.PillSegmentedControl(
+                                    options = listOf(stringResource(R.string.youtube_history), stringResource(R.string.musiync_history)),
+                                    selectedIndex = section,
+                                    onSelect = { section = it },
+                                    modifier = Modifier
+                                        .padding(top = listPadding.calculateTopPadding() + 6.dp)
+                                        .padding(horizontal = PAGE_GUTTER),
+                                )
+                            }
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
                                 LibraryCardsPage(
@@ -3930,7 +3963,7 @@ private fun BitChordApp(
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
-                        AppRoute.History -> stringResource(R.string.history)
+                        AppRoute.History -> stringResource(R.string.watch_history)
                         is AppRoute.LibraryShowAll -> route.shelf.title
                         is AppRoute.ArtistShelf -> route.shelf.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
@@ -4170,23 +4203,6 @@ private fun BitChordApp(
                         // None on Settings or the pages opened from it: those are
                         // about the account, and the photo would only reopen them.
                         if (!(route != null && AppRoute.Settings in navigator)) {
-                            // Left of the account photo, and only on Library itself:
-                            // a history is a record of what was played, which reads
-                            // as that tab's business rather than every tab's.
-                            if (route == null && detail == null && selectedTab == TAB_LIBRARY) {
-                                IconButton(
-                                    onClick = {
-                                        navigator.push(AppRoute.History)
-                                        viewModel.loadHistory()
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.History,
-                                        contentDescription = stringResource(R.string.listening_history),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
                             // Left of the account photo, and only on a Library
                             // "Show all" grid — the same control the Downloads
                             // folder offers (see `LocalSearchField`), adapted to

@@ -3607,7 +3607,9 @@ class PlaybackService : MediaLibraryService() {
     )
 
     private fun registerCurrentPlay() {
-        player?.currentMediaItem?.mediaId?.let(PlaybackTracker::onPlaying)
+        val item = player?.currentMediaItem ?: return
+        PlaybackTracker.onPlaying(item.mediaId)
+        io.musiync.app.data.stats.PlayHistory.record(item.toSong())
     }
 
     /**
