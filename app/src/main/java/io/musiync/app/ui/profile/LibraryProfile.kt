@@ -88,7 +88,7 @@ private val PageCard = Color(0xFF0F0F0F)
 /** The card's morph and the numbers the card and the profile page show, shared by both. */
 @Stable
 internal class LibraryProfile(val morph: ProfileMorphState) {
-    var totals by mutableStateOf<List<ListenTotal>?>(null)
+    var insights by mutableStateOf<ProfileInsights?>(null)
     var topArtists by mutableStateOf<List<RankedEntry>?>(null)
     var weekSongs by mutableStateOf<List<Song>>(emptyList())
     var firstMonth by mutableStateOf<YearMonth?>(null)
@@ -101,11 +101,8 @@ internal class LibraryProfile(val morph: ProfileMorphState) {
         val all = ListeningStats.summary(ReplayPeriod.ALL_TIME)
         val month = ListeningStats.summary(ReplayPeriod.THIS_MONTH)
         val week = ListeningStats.summary(ReplayPeriod.THIS_WEEK)
-        totals = listOf(
-            ListenTotal("ALL TIME", all.distinctSongs, all.totalMs),
-            ListenTotal("THIS MONTH", month.distinctSongs, month.totalMs),
-            ListenTotal("THIS WEEK", week.distinctSongs, week.totalMs),
-        )
+        val lastMonth = ListeningStats.monthSummary(YearMonth.now().minusMonths(1))
+        insights = ProfileInsights.of(month, lastMonth, all, ListeningStats.streakDays())
         topArtists = all.artists.take(12)
         weekSongs = week.songs.take(20).map { it.song }
         firstMonth = withContext(Dispatchers.IO) { ListeningStats.months().firstOrNull() }
@@ -268,7 +265,7 @@ internal fun LibraryProfileHeader(
             )
         }
         Spacer(Modifier.height(12.dp))
-        ListeningTimeCard(profile.totals?.firstOrNull()?.playTimeMs ?: 0L) { morph.open() }
+        ListeningTimeCard(profile.insights?.allTimeMs ?: 0L) { morph.open() }
     }
 }
 
@@ -403,10 +400,12 @@ internal fun LibraryProfileOverlay(
             photo = account?.thumbnailUrl,
             cardNumber = cardNumber,
             nameStyle = nameStyle,
-            totals = profile.totals,
+            insights = profile.insights,
             recent = recent,
             playlists = playlists,
             artists = artists,
+            onPlaySong = onPlaySong,
+            onOpenArtist = { artist -> leave { onOpenArtist(artist.browseId, artist.title) } },
         )
     }
 }

@@ -351,6 +351,26 @@ object ListeningStats {
         }
     }
 
+    /** One calendar month's numbers, for "this month vs last" on the profile page. */
+    suspend fun monthSummary(month: YearMonth): ReplaySummary = withContext(Dispatchers.IO) {
+        flushAndAwait()
+        val merged = MergedBucket()
+        read(month.toString())?.let(merged::add)
+        merged.toSummary(ReplayPeriod.THIS_MONTH, month.atEndOfMonth())
+    }
+
+    /** Days in a row with any listening, up to today (or yesterday, before today's first song). */
+    suspend fun streakDays(): Int = withContext(Dispatchers.IO) {
+        flushAndAwait()
+        val heard = HashSet<LocalDate>()
+        months().forEach { month ->
+            read(month.toString())?.days?.forEach { (day, ms) ->
+                if (ms > 0) runCatching { month.atDay(day) }.getOrNull()?.let(heard::add)
+            }
+        }
+        streakEnding(heard, LocalDate.now())
+    }
+
     /** Every month with a file, oldest first. */
     fun months(): List<YearMonth> {
         if (!ready) return emptyList()
@@ -1083,4 +1103,15 @@ data class ReplaySummary(
         .filter { it.value > 0 }
         .maxByOrNull { it.value }
         ?.index
+}
+
+/** How many days in a row end at [today] (or at yesterday, when today has nothing yet). */
+internal fun streakEnding(heard: Set<LocalDate>, today: LocalDate): Int {
+    var day = if (today in heard) today else today.minusDays(1)
+    var count = 0
+    while (day in heard) {
+        count++
+        day = day.minusDays(1)
+    }
+    return count
 }

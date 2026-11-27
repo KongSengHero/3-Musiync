@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.musiync.app.R
+import io.musiync.app.data.model.Song
+import io.musiync.app.data.stats.RankedEntry
 
 internal val ProfileInset = 36.dp
 internal val ProfilePhotoSize = 98.dp
@@ -97,9 +99,6 @@ internal fun profileTag(cardNumber: String) = "PROFILE USR#$cardNumber"
 
 private val NameTagGap = 10.dp
 private val PillGrey = Color(0xFF2E2E2E)
-private val DividerGrey = Color(0xFF262626)
-private val ListensCardGrey = Color(0xFF111111)
-private val FigureGrey = Color(0xFF707070)
 private val CoverSize = 120.dp
 
 private val EmptyStyle = TextStyle(
@@ -107,15 +106,6 @@ private val EmptyStyle = TextStyle(
     fontSize = 13.sp,
     color = Color.White.copy(alpha = 0.45f),
 )
-
-/** One "Total listens" card: how many different songs, and for how long, over [label]'s span. */
-@Immutable
-internal data class ListenTotal(val label: String, val songs: Int, val playTimeMs: Long) {
-    companion object {
-        /** Shown until the first count arrives, so the numbers roll up from zero instead of popping in. */
-        val Placeholder = listOf(ListenTotal("ALL TIME", 0, 0L), ListenTotal("THIS MONTH", 0, 0L), ListenTotal("THIS WEEK", 0, 0L))
-    }
-}
 
 /** One cover in a row on the profile page. */
 @Immutable
@@ -134,85 +124,99 @@ internal fun UserProfilePage(
     photo: Any?,
     cardNumber: String,
     nameStyle: TextStyle,
-    totals: List<ListenTotal>?,
+    insights: ProfileInsights?,
     recent: List<ProfileCover>?,
     playlists: List<ProfileCover>?,
     artists: List<ProfileCover>?,
+    onPlaySong: (Song) -> Unit,
+    onOpenArtist: (RankedEntry) -> Unit,
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val name = idCardName(username)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Spacer(Modifier.height(statusBarTop + 64.dp))
-        Box(
+    Box(Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .padding(start = ProfileInset)
-                .size(ProfilePhotoSize)
-                .onPlaced { state.target.photo = it }
-                .landedOnly(state)
-                .clip(CircleShape)
-                .background(ProfilePhotoGrey),
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
         ) {
-            if (photo != null) {
-                AsyncImage(
-                    model = photo,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            TopArtistBanner(insights?.topArtist, onOpenArtist, backdropModifier = Modifier.reveal(state, row = 0)) {
+                Column {
+                    Spacer(Modifier.height(statusBarTop + 64.dp))
+                    Box(
+                        modifier = Modifier
+                            .padding(start = ProfileInset)
+                            .size(ProfilePhotoSize)
+                            .onPlaced { state.target.photo = it }
+                            .landedOnly(state)
+                            .clip(CircleShape)
+                            .background(ProfilePhotoGrey),
+                    ) {
+                        if (photo != null) {
+                            AsyncImage(
+                                model = photo,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    NameLine(
+                        modifier = Modifier.padding(horizontal = ProfileInset),
+                        name = {
+                            Text(
+                                text = name,
+                                style = nameStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { state.target.nameLayout = it },
+                                modifier = Modifier
+                                    .onPlaced { state.target.name = it }
+                                    .landedOnly(state),
+                            )
+                        },
+                        tag = {
+                            Text(
+                                text = profileTag(cardNumber),
+                                style = ProfileTagStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                                onTextLayout = { state.target.numberLayout = it },
+                                modifier = Modifier
+                                    .onPlaced { state.target.number = it }
+                                    .landedOnly(state),
+                            )
+                        },
+                    )
+                }
             }
+            ProfileStatRow(insights, Modifier.reveal(state, row = 1))
+            if (insights != null) {
+                Spacer(Modifier.height(30.dp))
+                ProfileSectionTitle(stringResource(R.string.profile_this_month), Modifier.reveal(state, row = 2))
+                MonthCompare(insights, Modifier.reveal(state, row = 2, order = 1))
+                if (insights.topSongs.isNotEmpty()) {
+                    Spacer(Modifier.height(30.dp))
+                    ProfileSectionTitle(stringResource(R.string.profile_top_songs), Modifier.reveal(state, row = 3))
+                    TopSongsList(insights.topSongs, onPlaySong, Modifier.reveal(state, row = 3, order = 1))
+                }
+                if (insights.peakHour != null) {
+                    Spacer(Modifier.height(30.dp))
+                    ProfileSectionTitle(stringResource(R.string.profile_when_you_listen), Modifier.reveal(state, row = 4))
+                    ListeningClock(insights.hours, insights.peakHour, Modifier.reveal(state, row = 4, order = 1))
+                }
+            }
+            Spacer(Modifier.height(30.dp))
+            ProfileSection(stringResource(R.string.profile_listening_to), state, row = 5, recent, stringResource(R.string.profile_nothing_played))
+            Spacer(Modifier.height(24.dp))
+            ProfileSection(stringResource(R.string.your_playlists), state, row = 6, playlists, "")
+            Spacer(Modifier.height(24.dp))
+            ProfileSection(stringResource(R.string.top_artists), state, row = 7, artists, stringResource(R.string.profile_nothing_played), circular = true)
+            // room to scroll the last row clear of the nav bar
+            Spacer(Modifier.height(180.dp))
         }
-        Spacer(Modifier.height(12.dp))
-        NameLine(
-            modifier = Modifier.padding(horizontal = ProfileInset),
-            name = {
-                Text(
-                    text = name,
-                    style = nameStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { state.target.nameLayout = it },
-                    modifier = Modifier
-                        .onPlaced { state.target.name = it }
-                        .landedOnly(state),
-                )
-            },
-            tag = {
-                Text(
-                    text = profileTag(cardNumber),
-                    style = ProfileTagStyle,
-                    maxLines = 1,
-                    softWrap = false,
-                    onTextLayout = { state.target.numberLayout = it },
-                    modifier = Modifier
-                        .onPlaced { state.target.number = it }
-                        .landedOnly(state),
-                )
-            },
-        )
-        Spacer(Modifier.height(40.dp))
-        Box(
-            modifier = Modifier
-                .reveal(state, row = 1)
-                .padding(horizontal = 30.dp)
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(DividerGrey),
-        )
-        Spacer(Modifier.height(24.dp))
-        ListensRow(state, totals)
-        Spacer(Modifier.height(30.dp))
-        ProfileSection(stringResource(R.string.profile_listening_to), state, row = 3, recent, stringResource(R.string.profile_nothing_played))
-        Spacer(Modifier.height(24.dp))
-        ProfileSection(stringResource(R.string.your_playlists), state, row = 4, playlists, "")
-        Spacer(Modifier.height(24.dp))
-        ProfileSection(stringResource(R.string.top_artists), state, row = 5, artists, stringResource(R.string.profile_nothing_played), circular = true)
-        // room to scroll the last row clear of the nav bar
-        Spacer(Modifier.height(180.dp))
+        ProfileBackButton { state.close() }
     }
 }
 
@@ -250,86 +254,6 @@ private fun NameLine(
                 tagPlaceable.place(0, namePlaceable.height)
             }
         }
-    }
-}
-
-// ---- Total listens ----------------------------------------------------------------------------
-
-@Composable
-private fun ListensRow(state: ProfileMorphState, totals: List<ListenTotal>?) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // the next card peeks in from the right, so it's clear the row scrolls
-        val cardWidth = (maxWidth - ProfileInset - 66.dp).coerceIn(240.dp, 380.dp)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = ProfileInset),
-        ) {
-            (totals ?: ListenTotal.Placeholder).forEachIndexed { index, total ->
-                ListensCard(
-                    total = total,
-                    width = cardWidth,
-                    modifier = Modifier.reveal(state, row = 2, order = index),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ListensCard(total: ListenTotal, width: Dp, modifier: Modifier = Modifier) {
-    val minutes = total.playTimeMs / 60_000L
-    val (timeValue, timeUnit) = if (minutes < 60) {
-        minutes.toString() to stringResource(R.string.profile_unit_minutes)
-    } else {
-        (minutes / 60).toString() to stringResource(R.string.profile_unit_hours)
-    }
-    Column(
-        modifier = modifier
-            .width(width)
-            .clip(RoundedCornerShape(18.dp))
-            .background(ListensCardGrey)
-            .padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
-    ) {
-        Row {
-            Text(
-                text = stringResource(R.string.profile_total_listens),
-                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = (-0.04).em, color = Color.White),
-                modifier = Modifier.alignByBaseline(),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = total.label,
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, color = Color(0xFF8A8A8A)),
-                modifier = Modifier.alignByBaseline(),
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Row {
-            ListensFigure(total.songs.toString(), stringResource(R.string.profile_unit_songs), Modifier.weight(1f))
-            ListensFigure(timeValue, timeUnit, Modifier.weight(1f))
-        }
-    }
-}
-
-/** A big grey number with its unit. Long numbers step down a size so the unit keeps its room. */
-@Composable
-private fun ListensFigure(value: String, unit: String, modifier: Modifier = Modifier) {
-    val k = when {
-        value.length >= 5 -> 0.7f
-        value.length == 4 -> 0.8f
-        value.length == 3 -> 0.9f
-        else -> 1f
-    }
-    Row(verticalAlignment = Alignment.Bottom, modifier = modifier) {
-        OdometerNumber(value = value, fontSize = figureSp(46f * k), color = FigureGrey)
-        Text(
-            text = unit,
-            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = figureSp(19f * k), letterSpacing = (-0.6).sp, color = FigureGrey),
-            maxLines = 1,
-            modifier = Modifier.padding(start = 4.dp, bottom = (7 * k).dp),
-        )
     }
 }
 

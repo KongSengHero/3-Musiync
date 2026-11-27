@@ -1384,4 +1384,17 @@
     <string name="corners">Corners</string>
     <string name="corners_square">Square</string>
     <string name="corners_round">Round</string>
+    <string name="profile_most_played">MOST PLAYED</string>
+    <string name="profile_plays">%1$d plays</string>
+    <string name="profile_stat_hours">HOURS</string>
+    <string name="profile_stat_songs">SONGS</string>
+    <string name="profile_stat_streak">DAY STREAK</string>
+    <string name="profile_listening_time">LISTENING TIME</string>
+    <string name="profile_new_favourite">NEW FAVOURITE ARTIST</string>
+    <string name="profile_change_new">New this month</string>
+    <string name="profile_vs_last_month">vs last month</string>
+    <string name="profile_peak_hour">You listen most around %1$s</string>
+    <string name="profile_top_songs">Top songs</string>
+    <string name="profile_this_month">This month</string>
+    <string name="profile_when_you_listen">When you listen</string>
 </resources>
