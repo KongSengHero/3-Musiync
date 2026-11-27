@@ -6491,7 +6491,7 @@ private const val YOUTUBE_LINK = "yt:"
 /** Watch later and watch history from youtube.com, as Library rows. */
 private fun youtubeLibraryLinks(): List<LibraryLink> = listOf(
     LibraryLink(
-        item = ShelfItem(title = "YouTube history", subtitle = "What you watched on YouTube", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "FEhistory"),
+        item = ShelfItem(title = "Watch history", subtitle = "Videos and songs you played", thumbnailUrl = null, videoId = null, browseId = YOUTUBE_LINK + "FEhistory"),
         icon = Icons.Rounded.History,
     ),
     LibraryLink(
