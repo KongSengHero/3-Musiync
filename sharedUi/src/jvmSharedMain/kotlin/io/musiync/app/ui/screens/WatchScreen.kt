@@ -322,6 +322,9 @@ fun WatchScreen(
             onChapters = { player.onFullscreen(false); panel = Panel.DESCRIPTION },
             onPull = onPull, onPullEnd = onPullEnd,
             modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pull },
+            title = info?.title, channel = info?.owner?.name, related = related,
+            onShare = { actions.share(videoId, info?.title.orEmpty()) },
+            onRelated = { video -> actions.channel.onVideo(video) },
         )
         return
     }
@@ -477,9 +480,21 @@ private fun VideoArea(
     /** With the finger's speed at let-go, px a second, down positive. */
     onPullEnd: (Float) -> Unit,
     modifier: Modifier,
+    // Full screen only, as YouTube lays it out: the title over the picture, share and More videos under the bar.
+    title: String? = null,
+    channel: String? = null,
+    related: List<FeedVideo> = emptyList(),
+    onShare: () -> Unit = {},
+    onRelated: (FeedVideo) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var controls by remember { mutableStateOf(true) }
+    var moreVideos by remember { mutableStateOf(false) }
+    LaunchedEffect(player.fullscreen) { if (!player.fullscreen) moreVideos = false }
+    // In full screen the bar and its row ride above the actions, as on YouTube.
+    val full = player.fullscreen
+    val barLift = if (full) 58.dp else 0.dp
+    val barInset = if (full) 24.dp else 0.dp
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     var fill by remember { mutableStateOf(false) }
     // -1 / +1 while the "10 seconds" hint shows on that side.
@@ -587,11 +602,19 @@ private fun VideoArea(
         }
         AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown, "Minimize", tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(40.dp).clip(CircleShape)
-                        .clickable { if (player.fullscreen) player.onFullscreen(false) else onCollapse() }.padding(6.dp),
-                )
+                Row(Modifier.align(Alignment.TopStart).padding(8.dp).fillMaxWidth(0.62f), verticalAlignment = Alignment.Top) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown, "Minimize", tint = Color.White,
+                        modifier = Modifier.size(40.dp).clip(CircleShape)
+                            .clickable { if (player.fullscreen) player.onFullscreen(false) else onCollapse() }.padding(6.dp),
+                    )
+                    if (full && title != null) {
+                        Column(Modifier.padding(start = 8.dp, top = 4.dp)) {
+                            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            channel?.let { Text(it, fontSize = 14.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1) }
+                        }
+                    }
+                }
                 Row(
                     Modifier.align(Alignment.TopEnd).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -623,7 +646,7 @@ private fun VideoArea(
                     RoundControl(Icons.Rounded.SkipNext, 44, player.onNext)
                 }
                 Row(
-                    Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 64.dp, bottom = 14.dp),
+                    Modifier.align(Alignment.BottomStart).padding(start = 10.dp + barInset, end = 64.dp, bottom = 14.dp + barLift),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -633,14 +656,37 @@ private fun VideoArea(
                 Icon(
                     if (player.fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                     "Full screen", tint = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).size(40.dp).clip(CircleShape)
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp + barInset, bottom = 8.dp + barLift).size(40.dp).clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.35f)).clickable { player.onFullscreen(!player.fullscreen) }.padding(7.dp),
                 )
+                if (full) {
+                    // Under the bar: share on the left, the next videos on the right.
+                    Icon(
+                        Icons.Rounded.Share, "Share", tint = Color.White,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = barInset, bottom = 8.dp).size(44.dp)
+                            .clip(CircleShape).clickable(onClick = onShare).padding(10.dp),
+                    )
+                    related.firstOrNull()?.let { next ->
+                        Row(
+                            Modifier.align(Alignment.BottomEnd).padding(end = barInset, bottom = 8.dp).clip(AppCornerShape(12.dp))
+                                .clickable { moreVideos = true }.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("More videos", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            AsyncImage(
+                                next.thumbnailUrl, null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.width(64.dp).aspectRatio(16f / 9f).clip(AppCornerShape(6.dp))
+                                    .border(1.5.dp, Color.White, AppCornerShape(6.dp)),
+                            )
+                        }
+                    }
+                }
             }
         }
         // The red bar along the bottom edge, cut at the chapters; dragged or tapped, it seeks.
-        BoxWithConstraints(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(16.dp)
+        if (!full || controls || dragFraction != null) BoxWithConstraints(
+            Modifier.align(Alignment.BottomStart).padding(start = barInset, end = barInset, bottom = barLift).fillMaxWidth().height(16.dp)
                 .pointerInput(Unit) {
                     detectTapGestures { offset -> latestPlayer.onSeek((offset.x / size.width).coerceIn(0f, 1f)) }
                 }
@@ -671,6 +717,60 @@ private fun VideoArea(
                         .offset { IntOffset((width.toPx() * fraction() - 7.dp.toPx()).roundToInt(), 5.dp.roundToPx()) }
                         .size(14.dp).clip(CircleShape).background(YouTubeRed),
                 )
+            }
+        }
+        if (moreVideos) {
+            MoreVideosOverlay(related, onClose = { moreVideos = false }) { video ->
+                moreVideos = false
+                onRelated(video)
+            }
+        }
+    }
+}
+
+/** Full screen's More videos: the related videos as big cards across the picture. */
+@Composable
+private fun MoreVideosOverlay(related: List<FeedVideo>, onClose: () -> Unit, onPick: (FeedVideo) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f))
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(top = 16.dp, bottom = 16.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("More videos", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
+            Icon(
+                Icons.Rounded.Close, "Close", tint = Color.White,
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClose).padding(8.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 32.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            items(related, key = { it.videoId }) { video ->
+                Column(Modifier.width(300.dp).clickable { onPick(video) }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(AppCornerShape(12.dp)).background(Color.DarkGray)) {
+                        AsyncImage(video.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        video.durationText?.let {
+                            Text(
+                                it, fontSize = 12.sp, color = Color.White,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(AppCornerShape(4.dp))
+                                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AsyncImage(
+                            video.channelAvatarUrl, null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.DarkGray),
+                        )
+                        Column {
+                            Text(video.title, fontSize = 15.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(video.channel.takeIf { it.isNotBlank() }, video.viewsText, video.publishedText).joinToString("  "),
+                                fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
