@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +71,39 @@ private val Handwriting = TextStyle(fontFamily = FontFamily.Cursive, color = Ink
 /** Seconds a Polaroid takes to come up here; real ones take minutes. */
 private const val DEVELOP_MS = 3_400
 
+/** One print in the deck: a photo, or a big figure developing in its place, and the caption written under it. */
+private data class PolaroidPage(val photo: Any?, val figure: String?, val caption: String, val line: String?)
+
+private fun hourLabel(hour: Int): String = when {
+    hour == 0 -> "12 AM"
+    hour < 12 -> "$hour AM"
+    hour == 12 -> "12 PM"
+    else -> "${hour - 12} PM"
+}
+
+/** The month's prints, in the order they are dealt. Nothing played yet: just the cover. */
+private fun deckOf(insights: ProfileInsights?, fallbackPhoto: Any?, month: YearMonth): List<PolaroidPage> {
+    val cover = PolaroidPage(insights?.topArtist?.artworkUrl ?: fallbackPhoto, null, monthLabel(month), "Your month on Musiync")
+    if (insights == null || insights.monthMs <= 0L) return listOf(cover)
+    return buildList {
+        add(cover)
+        insights.topArtist?.let { add(PolaroidPage(it.artworkUrl, null, "On repeat", "${it.title} \u00b7 ${it.plays} plays")) }
+        insights.topSongs.firstOrNull()?.let { add(PolaroidPage(it.song.thumbnailUrl, null, "Song of the month", it.song.title)) }
+        val minutes = insights.monthMs / 60_000L
+        val change = changePercent(insights.monthMs, insights.lastMonthMs)
+        add(
+            PolaroidPage(
+                null,
+                if (minutes < 60) "${minutes}m" else "${minutes / 60}h ${minutes % 60}m",
+                "Time listening",
+                change?.let { if (it >= 0) "$it% more than last month" else "${-it}% less than last month" },
+            ),
+        )
+        insights.peakHour?.let { add(PolaroidPage(null, hourLabel(it), "Your hour", "When you listen most")) }
+        if (insights.streak > 0) add(PolaroidPage(null, "${insights.streak}", "Days in a row", "Your listening streak"))
+    }
+}
+
 @Composable
 internal fun PolaroidRecapDialog(
     insights: ProfileInsights?,
@@ -77,63 +113,103 @@ internal fun PolaroidRecapDialog(
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val month = remember { YearMonth.now() }
+    val deck = remember(insights) { deckOf(insights, fallbackPhoto, month) }
+    var index by remember { mutableIntStateOf(0) }
     val drop = remember { Animatable(0f) }
     val develop = remember { Animatable(0f) }
+    val toss = remember { Animatable(0f) }
     val flip = remember { Animatable(0f) }
     var flipped by remember { mutableStateOf(false) }
-    val month = remember { YearMonth.now() }
-    val artist = insights?.topArtist
-    val photo = artist?.artworkUrl ?: fallbackPhoto
+    val last = index == deck.lastIndex
 
-    LaunchedEffect(Unit) {
-        drop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
+    // Each print drops in and develops; the first falls out of the card above.
+    LaunchedEffect(index) {
+        develop.snapTo(0f)
+        if (index == 0) drop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        develop.animateTo(1f, tween(DEVELOP_MS, easing = LinearOutSlowInEasing))
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        develop.animateTo(1f, tween(if (index == 0) DEVELOP_MS else DEVELOP_MS / 2, easing = LinearOutSlowInEasing))
+    }
+
+    fun next() {
+        if (develop.value < 1f) {
+            // Impatient? A tap finishes it, the way shaking one never did.
+            scope.launch { develop.animateTo(1f, tween(400, easing = FastOutSlowInEasing)) }
+            return
+        }
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        if (last) {
+            flipped = !flipped
+            scope.launch { flip.animateTo(if (flipped) 1f else 0f, tween(520, easing = FastOutSlowInEasing)) }
+            return
+        }
+        scope.launch {
+            // Tossed onto the pile to the side, and the one under it comes up.
+            toss.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+            index++
+            toss.snapTo(0f)
+        }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.86f))
+                .background(Color.Black.copy(alpha = 0.88f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Which print of how many, as the little dashes along the top.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 26.dp)) {
+                    deck.indices.forEach { i ->
+                        Box(
+                            Modifier.width(if (i == index) 22.dp else 10.dp).height(3.dp)
+                                .background(Color.White.copy(alpha = if (i <= index) 0.9f else 0.25f)),
+                        )
+                    }
+                }
                 Box(
-                    Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth(0.78f)
-                        .aspectRatio(0.82f)
-                        .graphicsLayer {
-                            // Drops out of the card above, swinging, and settles a little crooked.
-                            val d = drop.value
-                            translationY = (1f - d) * -size.height * 0.9f
-                            rotationZ = -3f + (1f - d) * -14f
-                            alpha = (d * 4f).coerceIn(0f, 1f)
-                            rotationY = flip.value * 180f
-                            cameraDistance = 16f * density
-                        }
-                        .shadow(18.dp, RectangleShape)
-                        .background(Paper)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            if (develop.value < 1f) {
-                                // Impatient? A tap finishes it, the way shaking one never did.
-                                scope.launch { develop.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
-                                return@clickable
-                            }
-                            flipped = !flipped
-                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            scope.launch { flip.animateTo(if (flipped) 1f else 0f, tween(520, easing = FastOutSlowInEasing)) }
-                        },
+                    Modifier.widthIn(max = 320.dp).fillMaxWidth(0.78f).aspectRatio(0.82f),
                 ) {
-                    if (flip.value <= 0.5f) {
-                        PolaroidFront(photo, month, artist?.title, develop.value)
-                    } else {
-                        // Mirrored back so it reads the right way round once turned.
-                        Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) {
-                            PolaroidBack(insights, month)
+                    // The rest of the deck waiting underneath, a little askew.
+                    for (behind in minOf(deck.lastIndex, index + 2) downTo index + 1) {
+                        val depth = behind - index
+                        Box(
+                            Modifier.fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = if (depth % 2 == 1) 4f else -6f
+                                    translationY = depth * 6.dp.toPx()
+                                    alpha = drop.value
+                                }
+                                .shadow(10.dp, RectangleShape)
+                                .background(Paper),
+                        )
+                    }
+                    val page = deck[index]
+                    Box(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer {
+                                val d = drop.value
+                                val t = toss.value
+                                translationY = (1f - d) * -size.height * 0.9f + t * size.height * 0.15f
+                                translationX = t * size.width * 1.2f
+                                rotationZ = -3f + (1f - d) * -14f + t * 24f
+                                alpha = (d * 4f).coerceIn(0f, 1f) * (1f - t * 0.6f)
+                                rotationY = flip.value * 180f
+                                cameraDistance = 16f * density
+                            }
+                            .shadow(18.dp, RectangleShape)
+                            .background(Paper)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { next() },
+                    ) {
+                        if (flip.value <= 0.5f) {
+                            PolaroidFront(page, develop.value)
+                        } else {
+                            // Mirrored back so it reads the right way round once turned.
+                            Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) {
+                                PolaroidBack(insights, month)
+                            }
                         }
                     }
                 }
@@ -141,6 +217,7 @@ internal fun PolaroidRecapDialog(
                 Text(
                     text = when {
                         develop.value < 1f -> stringResource(R.string.polaroid_developing)
+                        !last -> "Tap for the next one"
                         flipped -> stringResource(R.string.polaroid_tap_front)
                         else -> stringResource(R.string.polaroid_tap_back)
                     },
@@ -170,7 +247,7 @@ private fun developFilter(t: Float): ColorFilter {
 }
 
 @Composable
-private fun PolaroidFront(photo: Any?, month: YearMonth, artist: String?, develop: Float) {
+private fun PolaroidFront(page: PolaroidPage, develop: Float) {
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
         Box(
             Modifier
@@ -178,10 +255,25 @@ private fun PolaroidFront(photo: Any?, month: YearMonth, artist: String?, develo
                 .aspectRatio(1f)
                 .clip(RectangleShape)
                 .background(Unexposed),
+            contentAlignment = Alignment.Center,
         ) {
-            if (photo != null) {
+            if (page.figure != null) {
+                // A number develops the way a photo would: out of the murk, warm first.
+                Text(
+                    page.figure,
+                    color = Paper,
+                    fontSize = 52.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = develop
+                        scaleX = 0.9f + develop * 0.1f
+                        scaleY = 0.9f + develop * 0.1f
+                    },
+                )
+            } else if (page.photo != null) {
                 AsyncImage(
-                    model = photo,
+                    model = page.photo,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     colorFilter = developFilter(develop),
@@ -198,14 +290,14 @@ private fun PolaroidFront(photo: Any?, month: YearMonth, artist: String?, develo
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                monthLabel(month),
+                page.caption,
                 style = Handwriting.copy(fontSize = 24.sp),
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer { alpha = develop },
             )
-            if (artist != null) {
+            page.line?.let {
                 Text(
-                    artist,
+                    it,
                     style = Handwriting.copy(fontSize = 15.sp, color = Ink.copy(alpha = 0.7f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
