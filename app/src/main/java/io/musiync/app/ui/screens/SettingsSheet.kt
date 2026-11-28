@@ -100,6 +100,8 @@ import io.musiync.app.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -335,6 +337,22 @@ fun SettingsScreen(
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
     val squareCorners by io.musiync.app.ui.theme.Corners.square.collectAsStateWithLifecycle()
+    val appBackgroundVersion by AppSettings.appBackgroundVersion.collectAsStateWithLifecycle()
+    val appBackgroundBlur by AppSettings.appBackgroundBlur.collectAsStateWithLifecycle()
+    val appBackgroundDim by AppSettings.appBackgroundDim.collectAsStateWithLifecycle()
+    val resumeLastPage by AppSettings.resumeLastPage.collectAsStateWithLifecycle()
+    val backgroundScope = rememberCoroutineScope()
+    val backgroundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            backgroundScope.launch {
+                if (io.musiync.app.ui.components.AppBackground.save(context, uri)) {
+                    AppSettings.setAppBackgroundVersion(System.currentTimeMillis())
+                }
+            }
+        }
+    }
 
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
@@ -1031,6 +1049,41 @@ fun SettingsScreen(
                         }
                     },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            val backgroundTitle = stringResource(R.string.app_background)
+            row(backgroundTitle, "wallpaper", "picture", "image", "photo", "blur", "dim") {
+                SettingsRow(
+                    icon = Icons.Rounded.Wallpaper,
+                    title = backgroundTitle,
+                    subtitle = stringResource(if (appBackgroundVersion == 0L) R.string.app_background_none else R.string.app_background_set),
+                    value = stringResource(if (appBackgroundVersion == 0L) R.string.app_background_choose else R.string.app_background_remove),
+                    onClick = {
+                        if (appBackgroundVersion == 0L) {
+                            backgroundPicker.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        } else {
+                            io.musiync.app.ui.components.AppBackground.clear(context)
+                            AppSettings.setAppBackgroundVersion(0L)
+                        }
+                    },
+                )
+                if (appBackgroundVersion != 0L) {
+                    BackgroundSlider(stringResource(R.string.app_background_blur), appBackgroundBlur, AppSettings::setAppBackgroundBlur)
+                    BackgroundSlider(stringResource(R.string.app_background_dim), appBackgroundDim, AppSettings::setAppBackgroundDim)
+                }
+            }
+            val resumeTitle = stringResource(R.string.resume_last_page)
+            row(resumeTitle, "restore", "last page", "folder", "startup", "reopen") {
+                SettingsRow(
+                    icon = Icons.Rounded.History,
+                    title = resumeTitle,
+                    subtitle = stringResource(R.string.resume_last_page_subtitle),
+                    trailing = { IosSwitch(checked = resumeLastPage, onCheckedChange = AppSettings::setResumeLastPage) },
+                    onClick = { AppSettings.setResumeLastPage(!resumeLastPage) },
                 )
             }
             val fontTitle = stringResource(R.string.font)
@@ -3116,5 +3169,24 @@ internal fun <T> ChoiceGroup(
                 }
             }
         }
+    }
+}
+
+/** A 0..100 slider under the Background row. */
+@Composable
+private fun BackgroundSlider(label: String, value: Int, onChange: (Int) -> Unit) {
+    var live by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = ROW_INSET, end = ROW_INSET, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(56.dp))
+        androidx.compose.material3.Slider(
+            value = live,
+            onValueChange = { live = it },
+            onValueChangeFinished = { onChange(live.toInt()) },
+            valueRange = 0f..100f,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

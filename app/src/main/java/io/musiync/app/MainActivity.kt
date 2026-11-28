@@ -93,6 +93,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import io.musiync.app.ui.components.appBackground
 import io.musiync.app.ui.components.MessageState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
@@ -585,7 +586,21 @@ private fun BitChordApp(
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
     val navTabs by AppSettings.navTabs.collectAsStateWithLifecycle()
-    var selectedTab by rememberSaveable { mutableIntStateOf(navTabs.first().id) }
+    // Reopen where the app was left: the tab now, the page on it once the view model is up (below).
+    var selectedTab by rememberSaveable {
+        val last = AppSettings.lastTab
+        mutableIntStateOf(
+            if (AppSettings.resumeLastPage.value && navTabs.any { it.id == last }) last else navTabs.first().id,
+        )
+    }
+    LaunchedEffect(selectedTab) { AppSettings.lastTab = selectedTab }
+    val appBackgroundVersion by AppSettings.appBackgroundVersion.collectAsStateWithLifecycle()
+    val appBackgroundBlur by AppSettings.appBackgroundBlur.collectAsStateWithLifecycle()
+    val appBackgroundDim by AppSettings.appBackgroundDim.collectAsStateWithLifecycle()
+    val appBackgroundContext = LocalContext.current
+    val appBackgroundImage by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, appBackgroundVersion, appBackgroundBlur) {
+        value = if (appBackgroundVersion == 0L) null else io.musiync.app.ui.components.AppBackground.load(appBackgroundContext, appBackgroundBlur)
+    }
     // A tab the user just switched off can be the one on screen.
     LaunchedEffect(navTabs) {
         if (navTabs.none { it.id == selectedTab }) {
@@ -880,6 +895,21 @@ private fun BitChordApp(
      * covers it. Most things want [detail] — the one actually on screen.
      */
     val topDetail = detailStack.lastOrNull()
+    // Reopen the folder, playlist or album page that was open when the app was last left, once.
+    var restoredDetail by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (restoredDetail) return@LaunchedEffect
+        restoredDetail = true
+        val last = AppSettings.lastDetail
+        if (AppSettings.resumeLastPage.value && last != null && detailStack.isEmpty()) {
+            val type = runCatching { BrowseType.valueOf(last[4]) }.getOrDefault(BrowseType.OTHER)
+            viewModel.openDetail(last[0], last[1], last[2], last[3].ifBlank { null }, type)
+        }
+    }
+    LaunchedEffect(topDetail?.browseId, restoredDetail) {
+        if (!restoredDetail) return@LaunchedEffect
+        AppSettings.lastDetail = topDetail?.let { listOf(it.browseId, it.title, it.subtitle, it.thumbnailUrl.orEmpty(), it.type.name) }
+    }
     /** The release page on screen, or null when a route or a tab is. */
     val detail = topDetail?.takeIf { visibleEntry == null }
     // The reorder list lives on its playlist's page; leaving that page by any
@@ -2988,7 +3018,8 @@ private fun BitChordApp(
                             } else {
                                 Modifier
                             },
-                        ),
+                        )
+                        .appBackground(appBackgroundImage, appBackgroundDim, MaterialTheme.colorScheme.background),
                     label = "content",
                 ) { destination ->
                     // Every branch below reads `destination` rather than the

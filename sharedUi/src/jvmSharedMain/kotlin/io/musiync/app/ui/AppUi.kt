@@ -23,6 +23,11 @@ interface AppUiHost {
     /** How a Library "Show all" grid is ordered. */
     val librarySort: StateFlow<LibrarySort>
 
+    /** Library's Playlists and Local folders as a two-column grid rather than a row. */
+    val libraryGrid: StateFlow<Boolean>
+
+    fun setLibraryGrid(grid: Boolean)
+
     /** Video ids of the tracks already downloaded, for the mark on their rows. */
     @Composable
     fun downloadedIds(): Set<String>

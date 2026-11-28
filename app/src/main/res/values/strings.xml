@@ -1410,4 +1410,13 @@
     <string name="youtube_history">YouTube</string>
     <string name="musiync_history">Musiync</string>
     <string name="musiync_history_empty">Nothing played on this phone yet</string>
+    <string name="app_background">Background</string>
+    <string name="app_background_none">A picture of your own behind every page</string>
+    <string name="app_background_set">Your picture, blurred behind the pages</string>
+    <string name="app_background_choose">Choose</string>
+    <string name="app_background_remove">Remove</string>
+    <string name="app_background_blur">Blur</string>
+    <string name="app_background_dim">Dim</string>
+    <string name="resume_last_page">Reopen where I left off</string>
+    <string name="resume_last_page_subtitle">Open on the tab and folder or playlist you were last on, not Home</string>
 </resources>

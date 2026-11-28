@@ -696,6 +696,21 @@ object AppSettings {
     /** Layout used by the Recents shelf on Play; compact tracks are the default. */
     val librarySort = MutableStateFlow(LibrarySort.DEFAULT)
 
+    /** Library's Playlists and Local folders as a two-column grid of square cards instead of a row. */
+    val libraryGrid = MutableStateFlow(false)
+
+    /** Open where the app was left (the tab, and the folder or playlist page on it) rather than on Home. */
+    val resumeLastPage = MutableStateFlow(true)
+
+    /** The picture behind the pages: bumped each time one is set, 0 for none. See AppBackground. */
+    val appBackgroundVersion = MutableStateFlow(0L)
+
+    /** How blurred the background picture is, 0..100. */
+    val appBackgroundBlur = MutableStateFlow(40)
+
+    /** How much darker the background picture is drawn, 0..100. */
+    val appBackgroundDim = MutableStateFlow(35)
+
     /**
      * Each album/playlist page's track-list order, keyed by browse id —
      * Spotify-style, every page keeps its own. A page never touched reads as
@@ -1122,6 +1137,11 @@ object AppSettings {
         downloadedMusicSort.value = readLocalMusicSort(KEY_DOWNLOADED_MUSIC_SORT)
         localMusicViewType.value = readLibraryViewType(KEY_LOCAL_MUSIC_VIEW_TYPE)
         downloadedMusicViewType.value = readLibraryViewType(KEY_DOWNLOADED_MUSIC_VIEW_TYPE)
+        libraryGrid.value = prefs.getBoolean(KEY_LIBRARY_GRID, false)
+        resumeLastPage.value = prefs.getBoolean(KEY_RESUME_LAST_PAGE, true)
+        appBackgroundVersion.value = prefs.getLong(KEY_APP_BACKGROUND_VERSION, 0L)
+        appBackgroundBlur.value = prefs.getInt(KEY_APP_BACKGROUND_BLUR, 40)
+        appBackgroundDim.value = prefs.getInt(KEY_APP_BACKGROUND_DIM, 35)
         librarySort.value = prefs.getString(KEY_LIBRARY_SORT, null)
             ?.let { saved -> LibrarySort.entries.firstOrNull { it.name == saved } }
             ?: LibrarySort.DEFAULT
@@ -2009,6 +2029,43 @@ object AppSettings {
         prefs.edit().putString(KEY_DOWNLOADED_MUSIC_SORT, value.name).apply()
     }
 
+    fun setLibraryGrid(value: Boolean) {
+        libraryGrid.value = value
+        prefs.edit().putBoolean(KEY_LIBRARY_GRID, value).apply()
+    }
+
+    fun setResumeLastPage(value: Boolean) {
+        resumeLastPage.value = value
+        prefs.edit().putBoolean(KEY_RESUME_LAST_PAGE, value).apply()
+    }
+
+    fun setAppBackgroundVersion(value: Long) {
+        appBackgroundVersion.value = value
+        prefs.edit().putLong(KEY_APP_BACKGROUND_VERSION, value).apply()
+    }
+
+    fun setAppBackgroundBlur(value: Int) {
+        appBackgroundBlur.value = value
+        prefs.edit().putInt(KEY_APP_BACKGROUND_BLUR, value).apply()
+    }
+
+    fun setAppBackgroundDim(value: Int) {
+        appBackgroundDim.value = value
+        prefs.edit().putInt(KEY_APP_BACKGROUND_DIM, value).apply()
+    }
+
+    /** The tab last on screen, or -1. */
+    var lastTab: Int
+        get() = prefs.getInt(KEY_LAST_TAB, -1)
+        set(value) = prefs.edit().putInt(KEY_LAST_TAB, value).apply()
+
+    /** The folder, playlist or album page last open on that tab, or null: id, title, subtitle, cover, type. */
+    var lastDetail: List<String>?
+        get() = prefs.getString(KEY_LAST_DETAIL, null)?.split(DETAIL_SEPARATOR)?.takeIf { it.size == 5 }
+        set(value) = prefs.edit().putString(KEY_LAST_DETAIL, value?.joinToString(DETAIL_SEPARATOR)).apply()
+
+    private const val DETAIL_SEPARATOR = "\u0001"
+
     fun setLibrarySort(value: LibrarySort) {
         librarySort.value = value
         prefs.edit().putString(KEY_LIBRARY_SORT, value.name).apply()
@@ -2349,6 +2406,13 @@ object AppSettings {
     private const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
     private const val KEY_SQUARE_CORNERS = "square_corners"
+    private const val KEY_LIBRARY_GRID = "library_grid"
+    private const val KEY_RESUME_LAST_PAGE = "resume_last_page"
+    private const val KEY_LAST_TAB = "last_tab"
+    private const val KEY_LAST_DETAIL = "last_detail"
+    private const val KEY_APP_BACKGROUND_VERSION = "app_background_version"
+    private const val KEY_APP_BACKGROUND_BLUR = "app_background_blur"
+    private const val KEY_APP_BACKGROUND_DIM = "app_background_dim"
     private const val KEY_GLASS_PERFORMANCE = "glass_performance"
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"

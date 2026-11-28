@@ -113,7 +113,7 @@ object Innertube {
                 // a sign-in would credit the new account's plays to the old one,
                 // and a visitor id minted under the old session is not bound to
                 // the new one — see [SessionScope] and [visitorData].
-                scope = null
+                scope = null; dropOnBehalfOfUser = false
                 visitorData = null
                 visitorDataIsSessionBound = false
                 // The chosen channel belonged to the account that just left.
@@ -270,6 +270,7 @@ object Innertube {
      * default. Takes effect on the next request — nothing is cached from it.
      */
     fun selectChannel(pageId: String?, dataSyncId: String?, authUser: String? = null) {
+        dropOnBehalfOfUser = false
         channelOverride = if (pageId == null && dataSyncId == null) {
             null
         } else {
@@ -308,6 +309,7 @@ object Innertube {
         clientVersion: String?,
         loggedIn: Boolean,
     ) {
+        dropOnBehalfOfUser = false
         val version = clientVersion ?: scope?.clientVersion
         if (!loggedIn) {
             Log.w(TAG, "captured page was signed out; not scoping requests to it")
@@ -384,7 +386,7 @@ object Innertube {
                         Log.d(TAG, "discarding a session scope from an account that is no longer active")
                         return@let
                     }
-                    scope = fresh
+                    scope = fresh; dropOnBehalfOfUser = false
                     channelOverride?.let { selected ->
                         if (selected.pageId != fresh.pageId || selected.dataSyncId != fresh.dataSyncId) {
                             Log.w(TAG, "server shell identity differs from selected profile; retaining override")
@@ -1170,11 +1172,38 @@ object Innertube {
 
     // ---- Request plumbing ---------------------------------------------------
 
+    /**
+     * Set once Google has answered 400 "invalid argument" to a request that
+     * carried `onBehalfOfUser` and then accepted the same request without it:
+     * the id read for this session is one it will not take, so it is left off
+     * from then on rather than failing History, Library and play registration.
+     */
+    @Volatile
+    private var dropOnBehalfOfUser = false
+
     private suspend fun postMusic(
         endpoint: String,
         query: Map<String, String> = emptyMap(),
         /** The context's `gl`; null sends none. */
         region: String? = currentRegion,
+        bodyExtras: JsonObjectBuilder.() -> Unit,
+    ): JsonObject = try {
+        postMusicOnce(endpoint, query, region, bodyExtras)
+    } catch (e: io.ktor.client.plugins.ClientRequestException) {
+        val scoped = !dropOnBehalfOfUser && dataSyncIdFor(scope) != null
+        // Which page failed, so a copied log names it.
+        Log.w(TAG, "music $endpoint ${query.keys} answered ${e.response.status.value} (onBehalfOfUser ${if (scoped) "sent" else "not sent"})")
+        if (e.response.status.value != 400 || !scoped) throw e
+        dropOnBehalfOfUser = true
+        postMusicOnce(endpoint, query, region, bodyExtras).also {
+            Log.w(TAG, "music $endpoint worked without onBehalfOfUser; leaving it off for this session")
+        }
+    }
+
+    private suspend fun postMusicOnce(
+        endpoint: String,
+        query: Map<String, String>,
+        region: String?,
         bodyExtras: JsonObjectBuilder.() -> Unit,
     ): JsonObject {
         // This is the common authenticated request path: Home, Library,
@@ -1226,7 +1255,7 @@ object Innertube {
                                 // `onBehalfOfUser` it cannot tie to the cookie
                                 // with 401, so a guess here would take the
                                 // whole app down rather than just history.
-                                dataSyncIdFor(session)?.let { put("onBehalfOfUser", it) }
+                                dataSyncIdFor(session)?.takeUnless { dropOnBehalfOfUser }?.let { put("onBehalfOfUser", it) }
                             }
                             putJsonObject("request") { put("useSsl", true) }
                         }

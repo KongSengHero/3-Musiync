@@ -16,6 +16,9 @@ object AndroidAppUiHost : AppUiHost {
     override val swipeToPlayNext = AppSettings.swipeToPlayNext
     override val pinnedPlaylists = AppSettings.pinnedPlaylists
     override val librarySort = AppSettings.librarySort
+    override val libraryGrid = AppSettings.libraryGrid
+
+    override fun setLibraryGrid(grid: Boolean) = AppSettings.setLibraryGrid(grid)
 
     @Composable
     override fun downloadedIds(): Set<String> {
