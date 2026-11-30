@@ -223,6 +223,51 @@ object LyricsTranslation {
         }
     }
 
+    // shortcut: memory-only and unbounded per run's few hundred comments; bound it if comments ever page endlessly
+    private val textCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * One short text (a comment) into [targetLanguageTag]. Null when it is
+     * already in that language or the service could not be reached; a
+     * same-language answer is remembered as "" so it is not asked again.
+     */
+    suspend fun translateText(text: String, targetLanguageTag: String): String? {
+        val target = targetLanguageTag.trim()
+        if (target.isBlank() || text.isBlank()) return null
+        val key = target + ' ' + text
+        textCache[key]?.let { return it.ifEmpty { null } }
+        val body = FormBody.Builder()
+            .add("client", "dict-chrome-ex")
+            .add("sl", "auto")
+            .add("tl", target)
+            .add("dt", "t")
+            .add("q", text)
+            .build()
+        val request = Request.Builder()
+            .url(ENDPOINT)
+            .header("User-Agent", "BitChord/1.7.1")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        val response = try {
+            client.newCall(request).awaitBody()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return null
+        }
+        val answer = runCatching {
+            val root = json.parseToJsonElement(response).jsonArray
+            val translated = root[0].jsonArray.joinToString(separator = "") { segment ->
+                segment.jsonArray.getOrNull(0)?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+            val source = root.getOrNull(2)?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (source.isBlank() || sameLanguage(source, target) || translated.isBlank()) "" else translated
+        }.getOrNull() ?: return null
+        textCache[key] = answer
+        return answer.ifEmpty { null }
+    }
+
     suspend fun romanize(
         trackId: String,
         lines: List<LyricLine>,

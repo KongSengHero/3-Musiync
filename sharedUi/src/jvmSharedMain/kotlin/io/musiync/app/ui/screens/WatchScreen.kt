@@ -128,6 +128,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1391,7 +1393,13 @@ private sealed interface ThreadItem {
     val level: Int
     val key: String
 }
-private data class CommentItem(val comment: Comment, override val level: Int, override val key: String) : ThreadItem
+private data class CommentItem(
+    val comment: Comment,
+    override val level: Int,
+    override val key: String,
+    /** A tap on the comment: opens or folds its replies. */
+    val onTap: (() -> Unit)? = null,
+) : ThreadItem
 private data class ButtonItem(val label: String, val down: Boolean, override val level: Int, override val key: String, val onClick: () -> Unit) : ThreadItem
 private data class LoadingItem(override val level: Int, override val key: String) : ThreadItem
 
@@ -1431,11 +1439,14 @@ private fun CommentsPanel(first: CommentsPage?, actions: WatchActions, durationM
     }
 
     fun rowsFor(top: Comment, index: Int): List<ThreadItem> {
-        val rows = mutableListOf<ThreadItem>(CommentItem(top, 0, "c:$index:${top.commentId}"))
         val token = top.repliesToken
         val count = top.replyCount
-        if (token == null || count == null) return rows
         val thread = threads[top.commentId]
+        val toggle: (() -> Unit)? = if (token == null || count == null) null else {
+            { if (threads[top.commentId] == null) loadReplies(top, token) else threads.remove(top.commentId) }
+        }
+        val rows = mutableListOf<ThreadItem>(CommentItem(top, 0, "c:$index:${top.commentId}", toggle))
+        if (token == null || count == null) return rows
         if (thread == null) {
             rows += ButtonItem(repliesLabel(count), down = true, level = 1, key = "open:$index") { loadReplies(top, token) }
             return rows
@@ -1648,7 +1659,7 @@ private fun ThreadRow(row: ThreadItem, deco: ThreadDeco, seek: (Long) -> Unit) {
         },
     ) {
         when (row) {
-            is CommentItem -> CommentRow(row.comment, level, seek)
+            is CommentItem -> CommentRow(row.comment, level, seek, row.onTap)
             is ButtonItem -> Row(
                 Modifier.padding(start = threadStart(level), top = 6.dp, bottom = 10.dp)
                     .clip(AppCornerShape(50)).clickable(onClick = row.onClick).padding(vertical = 6.dp, horizontal = 4.dp),
@@ -1663,11 +1674,11 @@ private fun ThreadRow(row: ThreadItem, deco: ThreadDeco, seek: (Long) -> Unit) {
 }
 
 @Composable
-private fun CommentRow(comment: Comment, level: Int, seek: (Long) -> Unit) {
+private fun CommentRow(comment: Comment, level: Int, seek: (Long) -> Unit, onTap: (() -> Unit)? = null) {
     val on = MaterialTheme.colorScheme.onSurface
     val dim = on.copy(alpha = 0.6f)
     Row(
-        Modifier.fillMaxWidth().padding(start = threadStart(level), end = PAGE_GUTTER, top = RowTop, bottom = 6.dp),
+        Modifier.fillMaxWidth().then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier).padding(start = threadStart(level), end = PAGE_GUTTER, top = RowTop, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AsyncImage(
@@ -1689,7 +1700,7 @@ private fun CommentRow(comment: Comment, level: Int, seek: (Long) -> Unit) {
                 )
                 comment.publishedText?.let { Text("• $it", fontSize = 12.sp, color = dim) }
             }
-            ClampedCommentText(comment.text, seek)
+            ClampedCommentText(comment.text, seek, onTap)
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ThumbUp, null, tint = on, modifier = Modifier.size(18.dp))
                 Text(comment.likesText.orEmpty(), fontSize = 12.sp, color = on, modifier = Modifier.padding(start = 6.dp).width(36.dp))
@@ -1699,11 +1710,23 @@ private fun CommentRow(comment: Comment, level: Int, seek: (Long) -> Unit) {
     }
 }
 
-/** Four lines, then "Read more"; open, "Show less" folds it back. A time in it seeks the video. */
+/**
+ * Four lines, then "Read more"; open, "Show less" folds it back. A tap elsewhere on the text
+ * is the comment's (its replies). A time in it seeks the video. Not in the translation language, it
+ * offers "Translate" at the right of that line.
+ */
 @Composable
-private fun ClampedCommentText(raw: String, seek: (Long) -> Unit) {
+private fun ClampedCommentText(raw: String, seek: (Long) -> Unit, onTap: (() -> Unit)?) {
     val on = MaterialTheme.colorScheme.onSurface
-    val text = remember(raw) { richText(raw) }
+    val preferred by io.musiync.app.ui.player.PlayerSettings.translationLanguage.collectAsStateWithLifecycle()
+    val locale = io.musiync.app.ui.player.appLanguageTag()
+    val target = remember(locale, preferred) { io.musiync.app.ui.player.translationTarget(locale, preferred) }
+    val translation by produceState<String?>(null, raw, target) {
+        value = io.musiync.app.data.lyrics.LyricsTranslation.translateText(raw, target)
+    }
+    var showTranslation by remember(raw) { mutableStateOf(false) }
+    val shown = translation?.takeIf { showTranslation } ?: raw
+    val text = remember(shown) { richText(shown) }
     var open by remember(raw) { mutableStateOf(false) }
     var clipped by remember(raw) { mutableStateOf(false) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -1716,16 +1739,28 @@ private fun ClampedCommentText(raw: String, seek: (Long) -> Unit) {
         },
         modifier = Modifier.animateContentSize().pointerInput(text) {
             detectTapGestures { pos ->
-                val offset = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
-                text.getStringAnnotations(TIME_TAG, offset, offset).firstOrNull()?.item?.toLongOrNull()?.let(seek)
+                val offset = layout?.getOffsetForPosition(pos)
+                val time = offset?.let { text.getStringAnnotations(TIME_TAG, it, it).firstOrNull()?.item?.toLongOrNull() }
+                if (time != null) seek(time) else onTap?.invoke()
             }
         },
     )
-    if (clipped || open) {
-        Text(
-            if (open) "Show less" else "Read more", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = on.copy(alpha = 0.7f),
-            modifier = Modifier.clickable { open = !open }.padding(vertical = 2.dp),
-        )
+    if (clipped || open || translation != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (clipped || open) {
+                Text(
+                    if (open) "Show less" else "Read more", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = on.copy(alpha = 0.7f),
+                    modifier = Modifier.clickable { open = !open }.padding(vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (translation != null) {
+                Text(
+                    if (showTranslation) "See original" else "Translate", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LinkBlue,
+                    modifier = Modifier.clickable { showTranslation = !showTranslation }.padding(vertical = 2.dp),
+                )
+            }
+        }
     }
 }
 

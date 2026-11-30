@@ -1285,6 +1285,9 @@
     <string name="onboarding_skip_sign_in">Skip sign in</string>
     <string name="onboarding_back">Back</string>
     <string name="song_info">Song Info</string>
+    <string name="video_info">Video info</string>
+    <string name="song_info_channel">Channel</string>
+    <string name="song_info_published">Published</string>
     <string name="song_info_album">Album</string>
     <string name="song_info_release_date">Release date</string>
     <string name="song_info_views">Plays / views</string>
@@ -1397,15 +1400,6 @@
     <string name="profile_top_songs">Top songs</string>
     <string name="profile_this_month">This month</string>
     <string name="profile_when_you_listen">When you listen</string>
-    <string name="polaroid_developing">Developing…</string>
-    <string name="polaroid_tap_back">Tap to turn it over</string>
-    <string name="polaroid_tap_front">Tap to see the photo</string>
-    <string name="polaroid_nothing_yet">Nothing played yet this month. Play a few songs and come back.</string>
-    <string name="polaroid_listened">Listened %1$s</string>
-    <string name="polaroid_top_artist">On repeat: %1$s</string>
-    <string name="polaroid_top_song">Song of the month: %1$s</string>
-    <string name="polaroid_songs">%1$d different songs</string>
-    <string name="polaroid_streak">%1$d days in a row</string>
     <string name="watch_history">Watch history</string>
     <string name="youtube_history">YouTube</string>
     <string name="musiync_history">Musiync</string>
@@ -1415,8 +1409,8 @@
     <string name="app_background_set">Your picture, blurred behind the pages</string>
     <string name="app_background_choose">Choose</string>
     <string name="app_background_remove">Remove</string>
-    <string name="app_background_blur">Blur</string>
-    <string name="app_background_dim">Dim</string>
+    <string name="app_background_blur">Blur Radius</string>
+    <string name="app_background_dim">Dark Dimming Tint</string>
     <string name="resume_last_page">Reopen where I left off</string>
     <string name="resume_last_page_subtitle">Open on the tab and folder or playlist you were last on, not Home</string>
 </resources>

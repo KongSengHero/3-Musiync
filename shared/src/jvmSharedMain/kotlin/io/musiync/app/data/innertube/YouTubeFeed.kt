@@ -24,7 +24,15 @@ data class FeedVideo(
 )
 
 /** A channel the account is subscribed to, from youtube.com's channel list. */
-data class FeedChannel(val channelId: String, val title: String, val avatarUrl: String?)
+data class FeedChannel(
+    val channelId: String,
+    val title: String,
+    val avatarUrl: String?,
+    /** "@handle", when the list carries it. */
+    val handle: String? = null,
+    /** The bell: YouTube's icon type (NOTIFICATIONS_ACTIVE / _NONE / _OFF), null when not sent. */
+    val bell: String? = null,
+)
 
 /** A topic chip above the feed; [token] loads that topic's feed, null for the one showing. */
 data class FeedChip(val title: String, val token: String?, val selected: Boolean)
@@ -178,7 +186,17 @@ object YouTubeFeedParser {
         (findAll(response, "channelRenderer") + findAll(response, "gridChannelRenderer")).mapNotNull { o ->
             val id = o.str("channelId") ?: return@mapNotNull null
             val title = text(o["title"]) ?: return@mapNotNull null
-            FeedChannel(id, title, largestThumb(o["thumbnail"]))
+            // youtube.com's channel list puts the handle where a subscriber count would go
+            val handle = listOf(o["subscriberCountText"], o["videoCountText"]).firstNotNullOfOrNull { e ->
+                text(e)?.takeIf { it.startsWith("@") }
+            } ?: findAll(o, "browseEndpoint").firstNotNullOfOrNull { it.str("canonicalBaseUrl") }
+                ?.removePrefix("/")?.takeIf { it.startsWith("@") }
+            val toggle = findAll(o, "subscriptionNotificationToggleButtonRenderer").firstOrNull()
+            val current = toggle?.str("currentStateId")
+            val bell = toggle?.arr("states").orEmpty().firstOrNull { st ->
+                (st as? JsonObject)?.str("stateId") == current
+            }?.let { findAll(it, "icon").firstNotNullOfOrNull { i -> i.str("iconType") } }
+            FeedChannel(id, title, largestThumb(o["thumbnail"]), handle, bell)
         }.distinctBy { it.channelId }
 
     private fun chip(o: JsonObject): FeedChip? {
@@ -187,7 +205,7 @@ object YouTubeFeedParser {
     }
 
     /** The first `continuationCommand.token` (or older `nextContinuationData`) under [o]. */
-    internal fun tokenIn(o: JsonElement): String? =
+    fun tokenIn(o: JsonElement): String? =
         findAll(o, "continuationCommand").firstNotNullOfOrNull { it.str("token") }
             ?: findAll(o, "nextContinuationData").firstNotNullOfOrNull { it.str("continuation") }
 

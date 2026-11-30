@@ -25,6 +25,8 @@ data class SongInfo(
     val views: String? = null,
     val likes: String? = null,
     val comments: String? = null,
+    /** The upload's own date (yyyy-mm-dd), what a video's info shows. */
+    val published: String? = null,
     val failed: Boolean = false,
 )
 
@@ -78,7 +80,8 @@ object SongInfoRepository {
         }
         var album = song.albumName
         var year: String? = null
-        val release = attempt {
+        // A video has no album to look up; asking would only fail and flag the info as broken.
+        val release = if (song.isVideo) Result.success(Unit) else attempt {
             val linked = if (song.albumId == null) {
                 YtMusicRepository.trackLinks(song.videoId).getOrThrow()
             } else song
@@ -134,6 +137,7 @@ internal object SongInfoParser {
             views = details.str("viewCount")?.takeIf { it.toLongOrNull()?.let { n -> n >= 0 } == true },
             likes = (newLike ?: oldLike)?.withCount(),
             comments = comments,
+            published = player.obj("microformat").obj("playerMicroformatRenderer").str("publishDate")?.take(10),
             failed = data == null,
         )
     }

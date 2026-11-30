@@ -227,7 +227,7 @@ fun LibraryScreen(
                                         onItemClick = onShelfItemClick,
                                         onItemLongPress = onShelfItemLongPress,
                                         onShowAll = { onShowAll(folders) },
-                                        layoutToggle = true,
+                                        alwaysShowAll = true,
                                     )
                                 }
                             } else {
@@ -337,7 +337,6 @@ private fun PlaylistShelf(
         pinnedPlaylists = pinnedPlaylists,
         // Always there: with only a few playlists the row held them all and the button went missing.
         alwaysShowAll = shelf.items.isNotEmpty(),
-        layoutToggle = true,
         leadingCard = {
             Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
                 NewShelfCard(
@@ -382,55 +381,15 @@ internal fun LibraryGridShelf(
     leadingCard: (@Composable () -> Unit)? = null,
     pinnedPlaylists: List<String> = emptyList(),
     alwaysShowAll: Boolean = false,
-    /** Offers the row / two-column grid switch beside the title. */
-    layoutToggle: Boolean = false,
 ) {
     val leadingCount = if (leadingCard != null) 1 else 0
     val visibleItems = shelf.items.take((LIBRARY_ROW_MAX_ITEMS - leadingCount).coerceAtLeast(0))
-    val gridSetting by AppUi.host.libraryGrid.collectAsStateWithLifecycle()
-    val grid = layoutToggle && gridSetting
     Column(Modifier.padding(bottom = 26.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SectionHeader(
-                    title = shelf.title,
-                    subtitle = shelf.subtitle,
-                    onShowAll = onShowAll.takeIf { alwaysShowAll || shelf.items.size + leadingCount > LIBRARY_ROW_MAX_ITEMS },
-                )
-            }
-            if (layoutToggle) {
-                Icon(
-                    imageVector = if (grid) Icons.Rounded.ViewDay else Icons.Rounded.GridView,
-                    contentDescription = if (grid) "Show as a row" else "Show as a grid",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(end = PAGE_GUTTER - 8.dp).size(40.dp).clip(CircleShape)
-                        .clickable { AppUi.host.setLibraryGrid(!grid) }.padding(9.dp),
-                )
-            }
-        }
-        if (grid) {
-            // Two square cards a row, up to six; Show all has the rest.
-            Column(Modifier.padding(horizontal = PAGE_GUTTER), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                leadingCard?.invoke()
-                shelf.items.take(6).chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
-                        pair.forEach { item ->
-                            Box(Modifier.weight(1f)) {
-                                ShelfCard(
-                                    item = item,
-                                    onClick = { onItemClick(item) },
-                                    onLongPress = { onItemLongPress(item) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
-                                )
-                            }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            return@Column
-        }
+        SectionHeader(
+            title = shelf.title,
+            subtitle = shelf.subtitle,
+            onShowAll = onShowAll.takeIf { alwaysShowAll || shelf.items.size + leadingCount > LIBRARY_ROW_MAX_ITEMS },
+        )
         ShelfRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
             horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
@@ -472,10 +431,10 @@ fun LibraryGridPage(
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
     val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+    // Show all's grid view: two square cards a row.
+    Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(grid.columns),
+            columns = GridCells.Fixed(2),
             state = gridState,
             contentPadding = contentPadding,
             horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),

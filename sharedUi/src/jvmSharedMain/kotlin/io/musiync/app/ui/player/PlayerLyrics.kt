@@ -3080,13 +3080,7 @@ internal fun rememberLyricsTranslation(
     // would throw away the script half of zh-TW. Chinese is the exception on the
     // app path too: bare "zh" comes back Simplified, so the script maps to zh-TW / zh-CN.
     val translationLanguage = remember(configuredLocale, preferredTranslation) {
-        preferredTranslation.ifBlank {
-            if (LocaleTags.isChineseTag(configuredLocale)) {
-                LocaleTags.translationWireTarget(configuredLocale)
-            } else {
-                Locale.forLanguageTag(configuredLocale).language.ifBlank { "en" }
-            }
-        }
+        translationTarget(configuredLocale, preferredTranslation)
     }
     val translationLanguageName = remember(configuredLocale, translationLanguage) {
         translationLanguageName(translationLanguage, Locale.forLanguageTag(configuredLocale))
@@ -3281,3 +3275,13 @@ internal fun rememberLyricsTranslation(
         toggleRomanization = toggleRomanization,
     )
 }
+
+/** The language lyrics and comments translate into: Settings' choice, else the app's language. */
+internal fun translationTarget(configuredLocale: String, preferred: String): String =
+    preferred.ifBlank {
+        if (LocaleTags.isChineseTag(configuredLocale)) {
+            LocaleTags.translationWireTarget(configuredLocale)
+        } else {
+            Locale.forLanguageTag(configuredLocale).language.ifBlank { "en" }
+        }
+    }

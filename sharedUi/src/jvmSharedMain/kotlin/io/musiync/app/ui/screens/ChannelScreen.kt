@@ -727,7 +727,7 @@ private fun BigVideoTile(video: FeedVideo, actions: ChannelActions) {
 
 /** A post as YouTube draws it: the author, the words and picture, then the votes, share and comment count. */
 @Composable
-private fun PostCard(post: ChannelItem.Post) {
+internal fun PostCard(post: ChannelItem.Post) {
     val on = MaterialTheme.colorScheme.onSurface
     val dim = on.copy(alpha = 0.6f)
     Column(Modifier.fillMaxWidth()) {

@@ -83,6 +83,9 @@ object MusicVideoEngine {
     private const val IGNORE_DRIFT_MS = 25L
     private const val SYNC_EVERY_MS = 250L
 
+    /** No drift seek this soon after the audio's rate changed. */
+    private const val SPEED_SETTLE_MS = 700L
+
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
 
@@ -116,6 +119,9 @@ object MusicVideoEngine {
 
     /** How far ahead of the audio a seek is aimed: what the last one took to land. */
     private var seekLeadMs = 250L
+
+    /** When the audio's rate last changed, so drift read off it is not trusted at once. */
+    private var speedChangedAt = 0L
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
     private val streams = LinkedHashMap<String, Triple<InnerTubeXResolver.VideoStream, Int, Long>>()
@@ -191,7 +197,11 @@ object MusicVideoEngine {
             _playing.value = isPlaying
             sync()
         }
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            // The controller's position estimate settles a moment after a rate change; a seek on it would miss.
+            speedChangedAt = System.currentTimeMillis()
+            sync()
+        }
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
@@ -488,7 +498,7 @@ object MusicVideoEngine {
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
             val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            exo.setMediaSource(source, start + seekLeadMs)
+            exo.setMediaSource(source, start + lead(controller?.playbackParameters?.speed ?: 1f))
             exo.playWhenReady = controller?.isPlaying == true
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
@@ -549,16 +559,22 @@ object MusicVideoEngine {
             return
         }
         exo.playWhenReady = true
+        // The rate first, before any early return, or a skipped tick leaves the picture at the old speed.
+        setSpeed(exo, speed)
         if (exo.playbackState == Player.STATE_BUFFERING) return
         val drift = exo.currentPosition - audioPos
-        if (abs(drift) > SEEK_DRIFT_MS) {
-            if (now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + seekLeadMs)
+        // A faster clock runs further between ticks; the same window in wall time.
+        if (abs(drift) > SEEK_DRIFT_MS * speed.coerceAtLeast(1f)) {
+            if (now - lastSeekAt > SEEK_COOLDOWN_MS && now - speedChangedAt > SPEED_SETTLE_MS) seek(exo, audioPos + lead(speed))
             return
         }
         // Catch up (or wait) over about a second, rather than jumping.
         val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 1000f).coerceIn(-0.1f, 0.1f) else 0f
         setSpeed(exo, speed * (1f + nudge))
     }
+
+    /** The seek lead is measured in wall time; the audio covers [speed] times that while the seek lands. */
+    private fun lead(speed: Float): Long = (seekLeadMs * speed.coerceAtLeast(1f)).toLong()
 
     private fun seek(exo: ExoPlayer, positionMs: Long) {
         lastSeekAt = System.currentTimeMillis()

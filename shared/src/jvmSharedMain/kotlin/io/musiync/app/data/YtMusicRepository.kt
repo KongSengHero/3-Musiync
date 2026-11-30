@@ -582,7 +582,9 @@ object YtMusicRepository {
             val shelves = LIBRARY_FEEDS
                 .map { (title, browseId) ->
                     async {
-                        HomeShelf(title, runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList()))
+                        val items = runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList())
+                        // YouTube Music's list leaves out some of the account's youtube.com playlists; add those after it.
+                        HomeShelf(title, if (title == PLAYLISTS_SHELF) withYouTubePlaylists(items) else items)
                     }
                 }
                 .awaitAll()
@@ -937,6 +939,32 @@ object YtMusicRepository {
     }
 
     private suspend fun libraryItemsPaged(browseId: String): List<ShelfItem> = itemsPaged(browseId, null)
+
+    /** [music]'s playlists, then every youtube.com playlist (`FEplaylist_aggregation`) it doesn't already hold. */
+    private suspend fun withYouTubePlaylists(music: List<ShelfItem>): List<ShelfItem> {
+        val have = music.mapNotNullTo(HashSet()) { it.browseId }
+        val out = music.toMutableList()
+        var page = runCatching {
+            io.musiync.app.data.innertube.YouTubeChannelParser.parse(Innertube.youtubeBrowse("FEplaylist_aggregation"))
+        }.getOrNull()
+        var count = 1
+        while (page != null) {
+            (page.items + page.sections.flatMap { it.items })
+                .filterIsInstance<io.musiync.app.data.innertube.ChannelItem.Playlist>()
+                // Watch later and Liked videos have rows of their own in Library.
+                .filter { it.playlistId != "WL" && it.playlistId != "LL" }
+                .forEach { list ->
+                    val id = "VL" + list.playlistId
+                    if (have.add(id)) out += ShelfItem(list.title, list.subtitle, list.thumbnailUrl, null, id)
+                }
+            val token = page.continuation ?: break
+            if (count++ >= MAX_PAGES) break
+            page = runCatching {
+                io.musiync.app.data.innertube.YouTubeChannelParser.parse(Innertube.youtubeContinuation(token))
+            }.getOrNull()
+        }
+        return out
+    }
 
     const val MAX_PAGES = 10
 

@@ -72,6 +72,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
@@ -2317,6 +2319,7 @@ private fun BitChordApp(
         item.browseId?.let { id ->
             if (id == YOUTUBE_LINK + "FEhistory") {
                 navigator.push(AppRoute.History)
+                return@let
             } else if (id.startsWith(YOUTUBE_LINK)) {
                 navigator.push(AppRoute.YouTubeList(id.removePrefix(YOUTUBE_LINK), item.title))
                 return@let
@@ -3270,19 +3273,31 @@ private fun BitChordApp(
                             }
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
-                                LibraryCardsPage(
-                                    shelf = shelf,
-                                    onItemClick = onLibraryItemClick,
-                                    onItemLongPress = onBrowseLongPress,
-                                    // Only the Playlists shelf can grow one — see
-                                    // [PlaylistShelf].
-                                    onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
-                                        { creatingPlaylist = true }
-                                    } else {
-                                        null
-                                    },
-                                    contentPadding = listPadding,
-                                )
+                                // Only the Playlists shelf can grow one — see [PlaylistShelf].
+                                val onNew: (() -> Unit)? = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                    { creatingPlaylist = true }
+                                } else {
+                                    null
+                                }
+                                val showAllGrid by AppSettings.libraryGrid.collectAsStateWithLifecycle()
+                                if (showAllGrid) {
+                                    io.musiync.app.ui.screens.LibraryGridPage(
+                                        shelf = shelf,
+                                        gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
+                                        onItemClick = onLibraryItemClick,
+                                        onItemLongPress = onBrowseLongPress,
+                                        contentPadding = listPadding,
+                                        onNewPlaylist = onNew,
+                                    )
+                                } else {
+                                    LibraryCardsPage(
+                                        shelf = shelf,
+                                        onItemClick = onLibraryItemClick,
+                                        onItemLongPress = onBrowseLongPress,
+                                        onNewPlaylist = onNew,
+                                        contentPadding = listPadding,
+                                    )
+                                }
                             }
                         } else if (pageRoute == AppRoute.Moods) {
                             MoodGridPage(
@@ -3343,6 +3358,13 @@ private fun BitChordApp(
                                 onEditWebDav = { showWebDavEditor = true },
                                 onEditSmb = { showSmbEditor = true },
                                 onConfirmJioSaavn = { confirmJioSaavn = true },
+                            )
+                        } else if (pageRoute == AppRoute.AllSubscriptions) {
+                            val channels by viewModel.subscribedChannels.collectAsStateWithLifecycle()
+                            io.musiync.app.ui.screens.AllSubscriptionsScreen(
+                                channels = channels,
+                                contentPadding = listPadding,
+                                onOpen = { openChannel(it.channelId, it.title) },
                             )
                         } else if (pageRoute == AppRoute.Downloads) {
                             DownloadManagerPage(
@@ -3839,7 +3861,7 @@ private fun BitChordApp(
                                 LaunchedEffect(signedIn) { viewModel.loadSubscriptions() }
                                 val subscriptions by viewModel.subscriptionsFeed.collectAsStateWithLifecycle()
                                 val channels by viewModel.subscribedChannels.collectAsStateWithLifecycle()
-                                if (subscriptions is MainViewModel.YouTubeFeedState.Unavailable) {
+                                if (subscriptions is MainViewModel.SubscriptionsState.Unavailable) {
                                     io.musiync.app.ui.shell.SubscriptionsUnavailable(
                                         signedIn = signedIn,
                                         onSignIn = { webSession = WebSessionMode.SIGN_IN },
@@ -3847,26 +3869,21 @@ private fun BitChordApp(
                                         contentPadding = listPadding,
                                     )
                                 } else {
-                                    val ready = subscriptions as? MainViewModel.YouTubeFeedState.Ready
-                                    YouTubeHomeScreen(
-                                        videos = ready?.videos.orEmpty(),
+                                    val ready = subscriptions as? MainViewModel.SubscriptionsState.Ready
+                                    io.musiync.app.ui.screens.SubscriptionsScreen(
+                                        channels = channels,
+                                        items = ready?.items.orEmpty(),
+                                        shorts = ready?.shorts.orEmpty(),
                                         loading = ready == null,
                                         loadingMore = ready?.loadingMore == true,
                                         listState = subscriptionsListState,
                                         contentPadding = listPadding,
-                                        refreshing = false,
                                         onRefresh = viewModel::loadSubscriptions,
                                         pullState = subscriptionsPull,
-                                        onVideoClick = playYouTubeVideo,
-                                        onVideoLongPress = { video -> openSongMenu(video.asSong()) },
-                                        onChannelClick = { video -> video.channelId?.let { openChannel(it, video.channel) } },
+                                        actions = channelActions,
+                                        onAllChannels = { navigator.push(AppRoute.AllSubscriptions) },
                                         onLoadMore = viewModel::loadMoreSubscriptions,
                                         currentVideoId = player.song?.videoId,
-                                        header = channels.takeIf { it.isNotEmpty() }?.let { list ->
-                                            {
-                                                io.musiync.app.ui.shell.SubscribedChannelsRow(list) { openChannel(it.channelId, it.title) }
-                                            }
-                                        },
                                     )
                                 }
                             }
@@ -3885,7 +3902,11 @@ private fun BitChordApp(
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                 replay = {
-                                    LibraryProfileHeader(libraryProfile, account)
+                                    LibraryProfileHeader(
+                                        libraryProfile,
+                                        account,
+                                        mainPlayer = { controller },
+                                    )
                                 },
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onRetry = viewModel::loadLibrary,
@@ -3990,6 +4011,7 @@ private fun BitChordApp(
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
+                        AppRoute.AllSubscriptions -> "All subscriptions"
                         AppRoute.Discord -> "Discord"
                         AppRoute.History -> stringResource(R.string.watch_history)
                         is AppRoute.LibraryShowAll -> route.shelf.title
@@ -4250,6 +4272,15 @@ private fun BitChordApp(
                             // the one thing a playlist or album card carries: a
                             // title.
                             if (route is AppRoute.LibraryShowAll) {
+                                // List of cards, or two square cards a row.
+                                val showAllGrid by AppSettings.libraryGrid.collectAsStateWithLifecycle()
+                                IconButton(onClick = { AppSettings.setLibraryGrid(!showAllGrid) }) {
+                                    Icon(
+                                        if (showAllGrid) Icons.Rounded.ViewDay else Icons.Rounded.GridView,
+                                        contentDescription = if (showAllGrid) "Show as a list" else "Show as a grid",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                                 Box {
                                     IconButton(onClick = { librarySortMenuOpen = true }) {
                                         Icon(
@@ -4585,7 +4616,11 @@ private fun BitChordApp(
             val share: () -> Unit = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                    // a video is shared as youtube.com's, a song as YouTube Music's
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        if (song.isVideo) "https://www.youtube.com/watch?v=${song.videoId}" else "https://music.youtube.com/watch?v=${song.videoId}",
+                    )
                 }
                 context.startActivity(Intent.createChooser(sendIntent, song.title))
                 songActions = null

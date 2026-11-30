@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOff
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Brightness4
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Cached
@@ -1072,8 +1073,7 @@ fun SettingsScreen(
                     },
                 )
                 if (appBackgroundVersion != 0L) {
-                    BackgroundSlider(stringResource(R.string.app_background_blur), appBackgroundBlur, AppSettings::setAppBackgroundBlur)
-                    BackgroundSlider(stringResource(R.string.app_background_dim), appBackgroundDim, AppSettings::setAppBackgroundDim)
+                    BackgroundSliders(appBackgroundBlur, appBackgroundDim)
                 }
             }
             val resumeTitle = stringResource(R.string.resume_last_page)
@@ -1094,14 +1094,6 @@ fun SettingsScreen(
                     subtitle = appFont.description(),
                     value = appFont.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
-                )
-            }
-            val navBarTitle = stringResource(R.string.nav_bar)
-            row(navBarTitle, "tabs", "bottom bar", "navigation") {
-                SettingsRow(
-                    icon = Icons.Rounded.Menu,
-                    title = navBarTitle,
-                    onClick = { onOpenChoice(SettingsChoiceKind.NAV_BAR) },
                 )
             }
             val reduceAnimationTitle = stringResource(R.string.reduce_animation)
@@ -2963,7 +2955,6 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     DOWNLOAD_QUALITY(R.string.download_quality),
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
-    NAV_BAR(R.string.nav_bar),
     FONT(R.string.font),
 }
 
@@ -3084,7 +3075,6 @@ fun SettingsChoicePage(
                 }
             }
 
-            SettingsChoiceKind.NAV_BAR -> io.musiync.app.ui.shell.NavBarEditor()
 
             SettingsChoiceKind.FONT -> {
                 val selected by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -3172,21 +3162,35 @@ internal fun <T> ChoiceGroup(
     }
 }
 
-/** A 0..100 slider under the Background row. */
+/**
+ * Blur and dim under the Background row, as Blossom draws them: blur in px (0..60, steps of 5)
+ * and the dark tint in % (0..90, steps of 5). Both are kept as 0..100, as [AppBackground] reads them.
+ */
 @Composable
-private fun BackgroundSlider(label: String, value: Int, onChange: (Int) -> Unit) {
-    var live by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    Row(
-        Modifier.fillMaxWidth().padding(start = ROW_INSET, end = ROW_INSET, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(56.dp))
-        androidx.compose.material3.Slider(
-            value = live,
-            onValueChange = { live = it },
-            onValueChangeFinished = { onChange(live.toInt()) },
-            valueRange = 0f..100f,
-            modifier = Modifier.weight(1f),
+private fun BackgroundSliders(blur: Int, dim: Int) {
+    // stored 0..100; 100 is Blossom's 60 px of blur and 90 % of tint
+    var px by remember(blur) { mutableFloatStateOf((blur * 0.6f / 5f).roundToInt() * 5f) }
+    var tint by remember(dim) { mutableFloatStateOf((dim * 0.9f / 5f).roundToInt() * 5f) }
+    io.musiync.app.ui.components.SeekerContainer(Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 8.dp)) {
+        io.musiync.app.ui.components.SeekerRow(
+            icon = Icons.Rounded.BlurOn,
+            label = stringResource(R.string.app_background_blur),
+            valueDisplay = "${px.toInt()}px",
+            value = px,
+            valueRange = 0f..60f,
+            onValueChange = { px = ((it / 5f).roundToInt() * 5f).coerceIn(0f, 60f) },
+            onValueChangeFinished = { AppSettings.setAppBackgroundBlur((px / 0.6f).roundToInt()) },
+            snapValues = (0..60 step 5).map { it.toFloat() },
+        )
+        io.musiync.app.ui.components.SeekerRow(
+            icon = Icons.Rounded.Opacity,
+            label = stringResource(R.string.app_background_dim),
+            valueDisplay = "${tint.toInt()}%",
+            value = tint,
+            valueRange = 0f..90f,
+            onValueChange = { tint = ((it / 5f).roundToInt() * 5f).coerceIn(0f, 90f) },
+            onValueChangeFinished = { AppSettings.setAppBackgroundDim((tint / 0.9f).roundToInt()) },
+            snapValues = (0..90 step 5).map { it.toFloat() },
         )
     }
 }

@@ -1791,48 +1791,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val _subscriptionsFeed = MutableStateFlow<YouTubeFeedState>(YouTubeFeedState.Loading)
+    /** The Subscriptions tab: videos, posts and Shorts from subscribed channels, as youtube.com lists them. */
+    sealed interface SubscriptionsState {
+        data object Loading : SubscriptionsState
+        data object Unavailable : SubscriptionsState
+        data class Ready(
+            /** Videos and posts, in youtube.com's order. */
+            val items: List<io.musiync.app.data.innertube.ChannelItem>,
+            val shorts: List<io.musiync.app.data.innertube.ChannelItem.Short>,
+            val continuation: String?,
+            val loadingMore: Boolean = false,
+        ) : SubscriptionsState
+    }
 
-    /** The Subscriptions tab: new videos from subscribed channels, newest first, as youtube.com lists them. */
-    val subscriptionsFeed: StateFlow<YouTubeFeedState> = _subscriptionsFeed.asStateFlow()
+    private val _subscriptionsFeed = MutableStateFlow<SubscriptionsState>(SubscriptionsState.Loading)
+    val subscriptionsFeed: StateFlow<SubscriptionsState> = _subscriptionsFeed.asStateFlow()
     private val _subscribedChannels = MutableStateFlow<List<io.musiync.app.data.innertube.FeedChannel>>(emptyList())
+
+    /** Every subscribed channel, all pages of youtube.com's list, in its order. */
     val subscribedChannels: StateFlow<List<io.musiync.app.data.innertube.FeedChannel>> = _subscribedChannels.asStateFlow()
     private var subscriptionsJob: Job? = null
 
+    /** A subscriptions page split the way the tab draws it: the feed, and the Shorts for their shelf. */
+    private fun subscriptionsPage(response: kotlinx.serialization.json.JsonElement): SubscriptionsState.Ready {
+        val page = io.musiync.app.data.innertube.YouTubeChannelParser.parse(response)
+        val all = page.items + page.sections.flatMap { it.items }
+        return SubscriptionsState.Ready(
+            items = all.filter { it is io.musiync.app.data.innertube.ChannelItem.Video || it is io.musiync.app.data.innertube.ChannelItem.Post },
+            shorts = all.filterIsInstance<io.musiync.app.data.innertube.ChannelItem.Short>(),
+            continuation = page.continuation,
+        )
+    }
+
     fun loadSubscriptions() {
         if (!_signedIn.value) {
-            _subscriptionsFeed.value = YouTubeFeedState.Unavailable
+            _subscriptionsFeed.value = SubscriptionsState.Unavailable
             return
         }
         subscriptionsJob?.cancel()
-        if (_subscriptionsFeed.value !is YouTubeFeedState.Ready) _subscriptionsFeed.value = YouTubeFeedState.Loading
+        if (_subscriptionsFeed.value !is SubscriptionsState.Ready) _subscriptionsFeed.value = SubscriptionsState.Loading
         subscriptionsJob = viewModelScope.launch(Dispatchers.IO) {
             launch {
-                runCatching { YouTubeFeedParser.parseChannels(Innertube.youtubeBrowse("FEchannels")) }
-                    .getOrNull()?.takeIf { it.isNotEmpty() }?.let { _subscribedChannels.value = it }
+                val channels = mutableListOf<io.musiync.app.data.innertube.FeedChannel>()
+                var response: kotlinx.serialization.json.JsonElement? = runCatching { Innertube.youtubeBrowse("FEchannels") }.getOrNull()
+                // shortcut: at most 40 pages (a few thousand channels); raise if someone follows more
+                var pages = 0
+                while (response != null && pages++ < 40) {
+                    channels += YouTubeFeedParser.parseChannels(response)
+                    val token = YouTubeFeedParser.tokenIn(response) ?: break
+                    response = runCatching { Innertube.youtubeContinuation(token) }.getOrNull()
+                }
+                channels.distinctBy { it.channelId }.takeIf { it.isNotEmpty() }?.let { _subscribedChannels.value = it }
             }
-            val page = runCatching { YouTubeFeedParser.parse(Innertube.youtubeBrowse("FEsubscriptions")) }.getOrNull()
+            val page = runCatching { subscriptionsPage(Innertube.youtubeBrowse("FEsubscriptions")) }.getOrNull()
             _subscriptionsFeed.value = when {
-                page != null && page.videos.isNotEmpty() ->
-                    YouTubeFeedState.Ready(page.videos, emptyList(), null, page.continuation)
+                page != null && (page.items.isNotEmpty() || page.shorts.isNotEmpty()) -> page
                 // A failed refresh keeps what was showing.
-                _subscriptionsFeed.value is YouTubeFeedState.Ready -> _subscriptionsFeed.value
-                else -> YouTubeFeedState.Unavailable
+                _subscriptionsFeed.value is SubscriptionsState.Ready -> _subscriptionsFeed.value
+                else -> SubscriptionsState.Unavailable
             }
         }
     }
 
     fun loadMoreSubscriptions() {
-        val ready = _subscriptionsFeed.value as? YouTubeFeedState.Ready ?: return
+        val ready = _subscriptionsFeed.value as? SubscriptionsState.Ready ?: return
         val token = ready.continuation ?: return
         if (ready.loadingMore) return
         _subscriptionsFeed.value = ready.copy(loadingMore = true)
         subscriptionsJob = viewModelScope.launch(Dispatchers.IO) {
-            val page = runCatching { YouTubeFeedParser.parse(Innertube.youtubeContinuation(token)) }.getOrNull()
-            val now = _subscriptionsFeed.value as? YouTubeFeedState.Ready ?: return@launch
-            val seen = now.videos.mapTo(HashSet()) { it.videoId }
+            val page = runCatching { subscriptionsPage(Innertube.youtubeContinuation(token)) }.getOrNull()
+            val now = _subscriptionsFeed.value as? SubscriptionsState.Ready ?: return@launch
             _subscriptionsFeed.value = if (page == null) now.copy(loadingMore = false) else now.copy(
-                videos = now.videos + page.videos.filter { it.videoId !in seen },
+                items = (now.items + page.items).distinct(),
+                shorts = (now.shorts + page.shorts).distinctBy { it.videoId },
                 continuation = page.continuation?.takeIf { it != token },
                 loadingMore = false,
             )

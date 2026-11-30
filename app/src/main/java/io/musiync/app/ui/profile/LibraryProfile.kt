@@ -131,14 +131,18 @@ private fun joinedText(profile: LibraryProfile): String {
     return stringResource(R.string.profile_joined, month.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
 }
 
-/** The Library's head: the ID card on its dotted grey header, and the listening time under it. */
+/** The Library's head: the ID card on Mochy's dotted grey header, and the listening time under it. */
 @Composable
 internal fun LibraryProfileHeader(
     profile: LibraryProfile,
     account: Account?,
+    /** The app's player, paused while the recap plays its own snippets. */
+    mainPlayer: () -> androidx.media3.common.Player?,
 ) {
     val morph = profile.morph
     var scratching by remember { mutableStateOf(false) }
+    // Where the header sits on screen, for the recap story to shrink back into.
+    val headerSlot = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(profile) { profile.load() }
 
@@ -184,6 +188,7 @@ internal fun LibraryProfileHeader(
                 .clip(AppCornerShape(26.dp))
                 .background(HeaderGrey)
                 .profileDots(color = { HeaderDots })
+                .onPlaced { headerSlot[0] = it }
                 .padding(horizontal = 18.dp, vertical = 26.dp),
         ) {
             Box(
@@ -195,7 +200,7 @@ internal fun LibraryProfileHeader(
                     .pointerInputTilt(
                         onTilt = { tiltTarget = it },
                         onHold = { profile.cardHeld = it },
-                        // Pulled down: a Polaroid of the month drops out of the card.
+                        // Pulled down, as in Mochy: the card turns over onto its scratch-off back.
                         onPullDown = {
                             if (!morph.holdsPage && !scratching) {
                                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -239,9 +244,24 @@ internal fun LibraryProfileHeader(
             }
         }
         if (scratching) {
-            PolaroidRecapDialog(
-                insights = profile.insights,
-                fallbackPhoto = account?.thumbnailUrl,
+            ScratchRecapDialog(
+                username = account?.name.orEmpty(),
+                photo = account?.thumbnailUrl,
+                cardNumber = cardNumberOf(account),
+                joinedText = joinedText(profile),
+                time = { sway },
+                headerCard = {
+                    morph.cardSlot?.takeIf { it.isAttached }?.let { c ->
+                        androidx.compose.ui.geometry.Rect(
+                            c.positionOnScreen(),
+                            androidx.compose.ui.geometry.Size(c.size.width.toFloat(), c.size.height.toFloat()),
+                        )
+                    } ?: androidx.compose.ui.geometry.Rect.Zero
+                },
+                headerBottom = {
+                    headerSlot[0]?.takeIf { it.isAttached }?.let { it.positionOnScreen().y + it.size.height } ?: 0f
+                },
+                mainPlayer = mainPlayer,
                 onDismiss = { scratching = false },
             )
         }
