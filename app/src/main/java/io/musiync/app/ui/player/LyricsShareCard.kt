@@ -8,7 +8,6 @@ import android.graphics.Paint
 import io.musiync.app.ui.share.Fonts
 import io.musiync.app.ui.share.drawArtwork
 import io.musiync.app.ui.share.drawBackdrop
-import io.musiync.app.ui.share.drawLogo
 import io.musiync.app.ui.share.ellipsised
 import io.musiync.app.ui.share.loadBitmap
 import kotlin.math.roundToInt
@@ -91,12 +90,6 @@ internal suspend fun renderLyricsShareCard(
         textAlign = Paint.Align.RIGHT
     }
     canvas.drawText(BRAND, CARD_W - CARD_MARGIN, HEADER_BASELINE, brand)
-    drawLogo(
-        canvas,
-        context,
-        CARD_W - CARD_MARGIN - brand.measureText(BRAND) - LOGO_GAP,
-        HEADER_BASELINE,
-    )
 
     // ── The passage ─────────────────────────────────────────────────────────
     // Every row that exists is drawn: the frame below is measured from
@@ -266,8 +259,7 @@ private const val MAX_CARD_H = 1920f
 private const val CARD_MARGIN = 72f
 private const val CARD_CONTENT_W = CARD_W - CARD_MARGIN * 2
 
-private const val LOGO_GAP = 20f
-private const val BRAND = "BitChord"
+private const val BRAND = "Musiync"
 
 /** Baseline of the mark at the top right, and just under it where the gap starts. */
 private const val HEADER_BASELINE = 132f

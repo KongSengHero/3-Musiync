@@ -82,6 +82,8 @@ data class ChannelPage(
     /** Latest / Popular / Oldest. */
     val chips: List<FeedChip>,
     val continuation: String?,
+    /** Video id to its list section's heading, e.g. history's "Today", "Monday", "Dec 8". */
+    val sectionOf: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -100,6 +102,7 @@ object YouTubeChannelParser {
         val chips = mutableListOf<FeedChip>()
         var continuation: String? = null
         val seen = HashSet<String>()
+        val sectionOf = HashMap<String, String>()
 
         fun add(into: MutableList<ChannelItem>, item: ChannelItem?) {
             if (item != null && seen.add(keyOf(item))) into += item
@@ -118,6 +121,14 @@ object YouTubeChannelParser {
                             if (shelfItems.isNotEmpty()) {
                                 sections += ChannelSection(text(o["title"]), text(o["subtitle"]), shelfItems)
                             }
+                        }
+                        // A titled list section (history's days): walk it as usual, remember the title.
+                        key == "itemSectionRenderer" && topLevel && o != null && sectionTitle(o) != null -> {
+                            val title = sectionTitle(o)!!
+                            val before = into.size
+                            collect(o, into, topLevel)
+                            into.drop(before).filterIsInstance<ChannelItem.Video>()
+                                .forEach { sectionOf[it.video.videoId] = title }
                         }
                         key == "channelVideoPlayerRenderer" && topLevel && o != null -> {
                             val featured = featuredVideo(o)
@@ -158,7 +169,15 @@ object YouTubeChannelParser {
             items = items,
             chips = chips,
             continuation = continuation,
+            sectionOf = sectionOf,
         )
+    }
+
+    /** An `itemSectionRenderer`'s own heading, not one of a shelf inside it. */
+    private fun sectionTitle(section: JsonObject): String? {
+        val header = section["header"] ?: return null
+        return findAll(header, "itemSectionHeaderRenderer").firstNotNullOfOrNull { text(it["title"]) }
+            ?: findAll(header, "sectionHeaderViewModel").firstNotNullOfOrNull { text(it["headline"]) }
     }
 
     private fun keyOf(item: ChannelItem): String = when (item) {

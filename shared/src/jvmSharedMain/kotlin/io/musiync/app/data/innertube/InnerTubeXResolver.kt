@@ -274,6 +274,11 @@ object InnerTubeXResolver {
         val heights: List<Int>,
         /** InnerTubeX's catalog id for the client that minted [url]; what a refusal skips. */
         val profileId: String,
+        /**
+         * Set when YouTube only serves this picture over SABR: [url] is then a
+         * placeholder and the bytes come from InnerTubeX's `SabrVideoStream`.
+         */
+        val sabr: com.metrolist.innertubex.sabr.SabrBootstrap? = null,
     ) {
         val aspect: Float get() = if (height > 0) width.toFloat() / height else 0f
     }
@@ -311,20 +316,24 @@ object InnerTubeXResolver {
                 isAgeRestricted = true.takeIf { ageRestricted },
                 wantVideo = true,
                 maxVideoHeight = maxHeight,
-            ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+            // SABR allowed: since InnerTubeX 0.8.5 most pictures come only that way.
+            ).withStreamCapabilities(allowHls = false, allowSabr = true, allowBoundedRange = true),
             excludedClients = excludedFor(videoId) + skipClients,
             audioQuality = AudioQuality.LOW,
             clientPlaybackNonce = generateClientPlaybackNonce(),
         ) ?: return null
         // A live broadcast's video-only URL is a window that ends in seconds,
         // like its audio one; no picture beats a frozen one.
-        val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
-        val width = stream.videoWidth ?: 0
-        val height = stream.videoHeight ?: 0
-        val mime = stream.videoMimeType.orEmpty()
+        val sabr = stream.sabrVideoBootstrap?.takeIf { it.selectedVideoFormat != null }
+        val url = if (sabr != null) "musiync://sabr-video/$videoId"
+        else stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
+        val width = stream.videoWidth ?: sabr?.selectedVideoWidth ?: 0
+        val height = stream.videoHeight ?: sabr?.selectedVideoHeight ?: 0
+        val mime = stream.videoMimeType ?: sabr?.selectedVideoMimeType.orEmpty()
         TrackLog.d(
             TAG,
             "video: ${width}x$height $mime ${stream.videoCodecs.orEmpty()} via ${stream.profileId}" +
+                (if (sabr != null) " (SABR)" else "") +
                 if (ageRestricted) " (age-restricted)" else "",
             about = videoId,
         )
@@ -340,8 +349,15 @@ object InnerTubeXResolver {
                 .distinct()
                 .sortedDescending(),
             profileId = stream.profileId,
+            sabr = sabr,
         )
     }
+
+    /** The client a SABR picture streams over: the resolver's own, same cookies and timeouts. */
+    val sabrHttp: HttpClient get() = http
+
+    /** InnerTubeX's log, into [TrackLog]. */
+    val itxLogger: InnerTubeLogger get() = logger
 
     /**
      * A picture's URL was refused mid-playback: the same signal [onRefused]

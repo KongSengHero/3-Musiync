@@ -236,6 +236,8 @@ internal fun InlineQueue(
     collapsePlayerOnScroll: Boolean = false,
     onRevealPlayer: () -> Unit = {},
     onHidePlayer: () -> Unit = {},
+    /** Shows played tracks whatever the "Show queue history" setting says, as YouTube's queue does. */
+    alwaysShowHistory: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -248,7 +250,8 @@ internal fun InlineQueue(
         onReveal = onRevealPlayer,
         onHide = onHidePlayer,
     )
-    val showHistory by PlayerSettings.showQueueHistory.collectAsStateWithLifecycle()
+    val historySetting by PlayerSettings.showQueueHistory.collectAsStateWithLifecycle()
+    val showHistory = historySetting || alwaysShowHistory
     val tracks = remember(queue, currentIndex, showHistory) { splitQueue(queue, currentIndex, showHistory) }
     val drag = rememberQueueDrag(listState, tracks, onMove, onDragActiveChange)
     val nowPlaying = tracks.nowPlaying

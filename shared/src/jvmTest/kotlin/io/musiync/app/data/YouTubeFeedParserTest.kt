@@ -119,4 +119,37 @@ class YouTubeFeedParserTest {
         assertEquals("https://a/l", channels.first().avatarUrl)
         assertEquals("Two", channels[1].title)
     }
+
+    @Test
+    fun addToPlaylistOptionsListsEveryPlaylistOnce() {
+        val json = Json.parseToJsonElement("""
+            {"contents":[{"addToPlaylistRenderer":{"playlists":[
+              {"playlistAddToOptionRenderer":{"playlistId":"PLa","title":{"simpleText":"Gym"}}},
+              {"playlistAddToOptionRenderer":{"playlistId":"PLb","title":{"runs":[{"text":"Chill"}]}}},
+              {"playlistAddToOptionRenderer":{"playlistId":"PLa","title":{"simpleText":"Gym"}}},
+              {"playlistAddToOptionRenderer":{"title":{"simpleText":"no id"}}}
+            ]}}]}
+        """)
+        assertEquals(listOf("PLa" to "Gym", "PLb" to "Chill"), YouTubeFeedParser.addToPlaylistOptions(json))
+    }
+
+    @Test
+    fun historySectionsKeepTheirDayHeading() {
+        fun video(id: String) = """{"videoRenderer":{"videoId":"$id","title":{"simpleText":"t $id"},
+            "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/$id.jpg","width":720}]}}}"""
+        val json = Json.parseToJsonElement("""
+            {"contents":{"sectionListRenderer":{"contents":[
+              {"itemSectionRenderer":{"header":{"itemSectionHeaderRenderer":{"title":{"runs":[{"text":"Today"}]}}},
+                "contents":[${video("aaaaaaaaaaa")},${video("bbbbbbbbbbb")}]}},
+              {"itemSectionRenderer":{"header":{"itemSectionHeaderRenderer":{"title":{"simpleText":"Monday"}}},
+                "contents":[${video("ccccccccccc")}]}}
+            ]}}}
+        """)
+        val page = io.musiync.app.data.innertube.YouTubeChannelParser.parse(json)
+        assertEquals(3, page.items.size)
+        assertEquals(
+            mapOf("aaaaaaaaaaa" to "Today", "bbbbbbbbbbb" to "Today", "ccccccccccc" to "Monday"),
+            page.sectionOf,
+        )
+    }
 }

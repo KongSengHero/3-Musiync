@@ -145,13 +145,6 @@ fun ReplayCreditCard(
                     color = Color.White.copy(alpha = 0.72f),
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(10.dp))
-                Icon(
-                    painter = painterResource(Res.drawable.ic_logo),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(width = 34.dp, height = 22.dp),
-                )
             }
 
             Spacer(Modifier.weight(1f))

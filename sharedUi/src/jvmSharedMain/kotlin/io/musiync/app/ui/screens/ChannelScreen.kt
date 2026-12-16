@@ -806,6 +806,8 @@ fun YouTubeListScreen(
     var failed by remember(browseId) { mutableStateOf(false) }
     var token by remember(browseId) { mutableStateOf<String?>(null) }
     var loadingMore by remember(browseId) { mutableStateOf(false) }
+    // History's day headings ("Today", "Monday", "Dec 8") by video id; empty for other lists.
+    var dates by remember(browseId) { mutableStateOf(emptyMap<String, String>()) }
 
     fun ChannelPage.videos() = (items + sections.flatMap { it.items })
         .filterIsInstance<ChannelItem.Video>().map { it.video }
@@ -816,6 +818,7 @@ fun YouTubeListScreen(
             val page = actions.load(browseId, null)
             if (page == null) failed = true else {
                 videos = page.videos()
+                dates = page.sectionOf
                 token = page.continuation
             }
         }
@@ -832,6 +835,7 @@ fun YouTubeListScreen(
             val more = actions.loadMore(next)
             val seen = videos.orEmpty().mapTo(HashSet()) { it.videoId }
             videos = videos.orEmpty() + more?.videos().orEmpty().filter { it.videoId !in seen }
+            more?.sectionOf?.let { added -> dates = added + dates }
             token = more?.continuation
             loadingMore = false
         }
@@ -851,11 +855,43 @@ fun YouTubeListScreen(
                 )
             }
             else -> {
+                var lastDate: String? = null
                 shown.forEachIndexed { index, video ->
+                    val date = dates[video.videoId]
+                    if (date != null && date != lastDate) {
+                        lastDate = date
+                        item(key = "d:$index:$date") { ListDateHeader(date) }
+                    }
                     item(key = "v:$index:${video.videoId}") { CompactVideoRow(video, actions) }
                 }
                 if (loadingMore) item(key = "more") { Loading() }
             }
         }
+    }
+}
+
+/** A day heading in a history list, YouTube's style: bold, left, above that day's rows. */
+@Composable
+fun ListDateHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
+    )
+}
+
+/** YouTube's history day label for [millis]: Today, Yesterday, a weekday this week, then "Dec 8". */
+fun historyDayLabel(millis: Long, today: java.time.LocalDate = java.time.LocalDate.now()): String {
+    val day = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(day, today)
+    val locale = java.util.Locale.getDefault()
+    return when {
+        days <= 0L -> "Today"
+        days == 1L -> "Yesterday"
+        days < 7L -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale)
+        day.year == today.year -> day.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", locale))
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
     }
 }

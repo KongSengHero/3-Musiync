@@ -601,6 +601,16 @@ object Innertube {
             put("target", kotlinx.serialization.json.buildJsonObject { put("videoId", videoId) })
         }
 
+    /**
+     * youtube.com's "Save to playlist" list for [videoId]: every playlist the
+     * account can add to, including ones YouTube Music's library leaves out.
+     */
+    suspend fun youtubeAddToPlaylistOptions(videoId: String): JsonObject =
+        postYoutube("playlist/get_add_to_playlist") {
+            put("videoIds", JsonArray(listOf(JsonPrimitive(videoId))))
+            put("excludeWatchLater", true)
+        }
+
     /** Subscribes the signed-in account to [channelId], or unsubscribes it. */
     suspend fun youtubeSubscribe(channelId: String, subscribe: Boolean): JsonObject =
         postYoutube(if (subscribe) "subscription/subscribe" else "subscription/unsubscribe") {

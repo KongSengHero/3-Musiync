@@ -581,7 +581,6 @@ private fun RecapStory(
 
                 StoryPages(s, data, time)
 
-                StoryLogo(s)
                 StoryAvatar(s, data)
                 StoryCard(s, data, payload, caption, time, cardWidth = startCard.width)
             }
@@ -597,25 +596,6 @@ private suspend fun animateDragBack(s: StoryState) {
 // ---------------------------------------------------------------------------------------------
 // Persistent elements
 
-@Composable
-private fun StoryLogo(s: StoryState) {
-    val geo = s.geo
-    Icon(
-        painter = painterResource(R.drawable.ic_logo),
-        contentDescription = null,
-        tint = Color.White,
-        modifier = Modifier
-            .requiredSize(31.dp, 34.dp)
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(0f, 0f)
-                val left = geo.inset
-                val right = geo.width - geo.inset - 31.dp.toPx()
-                translationX = lerpF(left, right, s.logoSide.value)
-                translationY = geo.top + 32.dp.toPx()
-            }
-            .layoutAtOrigin(),
-    )
-}
 
 /** Puts a fixed-size child at the parent's top-left so graphicsLayer translations are absolute. */
 private fun Modifier.layoutAtOrigin(): Modifier = this.then(

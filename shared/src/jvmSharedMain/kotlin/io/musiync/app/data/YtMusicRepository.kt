@@ -1054,8 +1054,24 @@ object YtMusicRepository {
      * library-feed response.
      */
     suspend fun userPlaylists(): Result<List<UserPlaylist>> = call("playlists") {
-        InnertubeParser.parseUserPlaylists(libraryItemsPaged(LIBRARY_PLAYLISTS))
+        val music = InnertubeParser.parseUserPlaylists(libraryItemsPaged(LIBRARY_PLAYLISTS))
+        music + youtubeOnlyPlaylists(music.mapTo(HashSet()) { it.playlistId })
     }
+
+    /**
+     * Playlists youtube.com offers to save into that the Music library list
+     * left out (made on youtube.com, or past its pages). Empty on any failure.
+     */
+    private suspend fun youtubeOnlyPlaylists(have: Set<String>): List<UserPlaylist> = runCatching {
+        // shortcut: the endpoint wants a video; any public one lists the same playlists.
+        val response = Innertube.youtubeAddToPlaylistOptions(ANY_PUBLIC_VIDEO)
+        io.musiync.app.data.innertube.YouTubeFeedParser.addToPlaylistOptions(response)
+            .filter { (id, _) -> id !in have && id != "WL" && id != "LL" }
+            .map { (id, title) -> UserPlaylist(id, title, "", null) }
+    }.getOrDefault(emptyList())
+
+    /** "Me at the zoo": the oldest upload on YouTube, as a video that won't go away. */
+    private const val ANY_PUBLIC_VIDEO = "jNQXAC9IVRw"
 
     /**
      * All playlists in user library (including Liked Music and saved playlists).

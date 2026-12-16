@@ -3254,7 +3254,14 @@ private fun BitChordApp(
                                     if (played.isEmpty()) {
                                         item(key = "empty") { MessageState(message = stringResource(R.string.musiync_history_empty)) }
                                     }
-                                    itemsIndexed(played, key = { index, e -> "$index:${e.videoId}" }) { index, entry ->
+                                    var lastDay: String? = null
+                                    played.forEachIndexed { index, entry ->
+                                        val day = io.musiync.app.ui.screens.historyDayLabel(entry.playedAt)
+                                        if (day != lastDay) {
+                                            lastDay = day
+                                            item(key = "d:$index:$day") { io.musiync.app.ui.screens.ListDateHeader(day) }
+                                        }
+                                        item(key = "$index:${entry.videoId}") {
                                         io.musiync.app.ui.screens.CompactRow(
                                             thumbnailUrl = entry.thumbnailUrl,
                                             badge = entry.durationText,
@@ -3268,6 +3275,7 @@ private fun BitChordApp(
                                             onClick = { playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY)) },
                                             onMore = { openSongMenu(songs[index]) },
                                         )
+                                        }
                                     }
                                 }
                             }
@@ -6708,12 +6716,11 @@ private fun WatchHost(
     // The last page shown, so it can still be drawn while it slides away.
     val last = remember { arrayOfNulls<Pair<String, String?>>(1) }
     if (open != null) last[0] = open
-    val currentSong by rememberUpdatedState(song)
     open?.first?.let { id ->
         LaunchedEffect(id) {
             // Asked for alongside the audio rather than after it, so the picture is ready when the sound starts.
             MusicVideoEngine.watch(id)
-            holdSoundForPicture(id, controller) { currentSong?.videoId }
+            MusicVideoEngine.holdSound(id)
         }
     }
     androidx.compose.animation.AnimatedVisibility(
@@ -6725,26 +6732,6 @@ private fun WatchHost(
         val shown = open ?: last[0] ?: return@AnimatedVisibility
         WatchOverlay(shown.first, shown.second, player, controller, togglePlayPause, actions, autoplayEnabled, queueLocked)
     }
-}
-
-/**
- * A video just started from the watch page: its sound waits, paused, until
- * the picture's first frame is up (or a few seconds, whichever comes first),
- * so the two start together instead of the sound running on alone.
- */
-private suspend fun holdSoundForPicture(
-    videoId: String,
-    controller: androidx.media3.session.MediaController?,
-    playing: () -> String?,
-) {
-    val c = controller ?: return
-    // Wait for the track to become the player's; a page reopened on a running video has nothing to hold.
-    withTimeoutOrNull(6_000) { snapshotFlow { playing() }.first { it == videoId } } ?: return
-    if (MusicVideoEngine.shownVideoId.value == videoId || c.currentPosition > 3_000) return
-    if (!MusicOnlyPlayback.showsPicture(videoId)) return
-    c.pause()
-    withTimeoutOrNull(8_000) { MusicVideoEngine.shownVideoId.first { it == videoId } }
-    if (playing() == videoId) c.play()
 }
 
 /** YouTube's watch page over the app, following whatever the player moves on to. */

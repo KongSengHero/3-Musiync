@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.drawBehind
@@ -52,6 +53,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -458,6 +462,7 @@ private fun AppQueuePanel(player: WatchPlayer, onClose: () -> Unit) {
             onMove = player.onMove,
             onClear = player.onClearQueue,
             onDragActiveChange = player.onQueueDragActive,
+            alwaysShowHistory = true,
             modifier = Modifier.fillMaxSize().padding(top = 8.dp),
         )
     }
@@ -501,8 +506,13 @@ private fun VideoArea(
     var fill by remember { mutableStateOf(false) }
     // -1 / +1 while the "10 seconds" hint shows on that side.
     var skipHint by remember { mutableIntStateOf(0) }
+    // Rapid double-taps on one side stack (10, 20, 30 s) from where the first one started.
+    var skipSeconds by remember { mutableIntStateOf(0) }
+    var skipFrom by remember { mutableLongStateOf(0L) }
     var hintJob by remember { mutableStateOf<Job?>(null) }
     val latestPlayer by rememberUpdatedState(player)
+    // The gesture below outlives recompositions; this keeps its seek on the current video's duration.
+    val latestSeekMs by rememberUpdatedState(seekMs)
     LaunchedEffect(controls, player.isPlaying) {
         if (controls && player.isPlaying) {
             delay(3000)
@@ -540,10 +550,15 @@ private fun VideoArea(
                     onDoubleTap = { offset ->
                         val p = latestPlayer
                         val side = if (offset.x < size.width / 2) -1 else 1
-                        seekMs((p.position.positionMs + side * 10_000L).coerceIn(0L, p.durationMs.coerceAtLeast(0L)))
+                        if (side != skipHint) {
+                            skipFrom = p.position.positionMs
+                            skipSeconds = 0
+                        }
+                        skipSeconds += 10
+                        latestSeekMs((skipFrom + side * skipSeconds * 1_000L).coerceIn(0L, p.durationMs.coerceAtLeast(0L)))
                         skipHint = side
                         hintJob?.cancel()
-                        hintJob = scope.launch { delay(650); skipHint = 0 }
+                        hintJob = scope.launch { delay(1_000); skipHint = 0; skipSeconds = 0 }
                     },
                 )
             }
@@ -588,7 +603,7 @@ private fun VideoArea(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(if (skipHint < 0) Icons.Rounded.FastRewind else Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                Text("10 seconds", fontSize = 12.sp, color = Color.White)
+                Text("$skipSeconds seconds",fontSize = 12.sp, color = Color.White)
             }
         }
         if (boosted != null) {
@@ -1178,7 +1193,7 @@ private fun DescriptionPanel(
                         // The whole box opens it, not only "...more"; open, it folds back up.
                         .clickable { all = !all }.animateContentSize().padding(14.dp),
                 ) {
-                    Text(richText(text), fontSize = 14.sp, lineHeight = 20.sp, color = on,
+                    Text(remember(text) { richText(text, seekMs) }, fontSize = 14.sp, lineHeight = 20.sp, color = on,
                         maxLines = if (all) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
                     Text(if (all) "Show less" else "...more", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = on,
                         modifier = Modifier.padding(top = 6.dp))
@@ -1768,18 +1783,37 @@ private val LinkBlue = Color(0xFF3EA6FF)
 private const val TIME_TAG = "time"
 private val RichPattern = Regex("""(@[\w.\-]+)|(#[\w]+)|(https?://\S+)|(\b\d{1,2}:\d{2}(?::\d{2})?\b)""")
 
-/** @mentions, #tags, links and timestamps in YouTube's blue; a timestamp carries its time for a tap to seek to. */
-private fun richText(text: String): AnnotatedString = buildAnnotatedString {
+/**
+ * @mentions, #tags, links and timestamps in YouTube's blue. A link opens on tap (Text handles
+ * [LinkAnnotation]s itself); a timestamp carries its time for a tap to seek to, and seeks
+ * straight away when [onTime] is given.
+ */
+private fun richText(text: String, onTime: ((Long) -> Unit)? = null): AnnotatedString = buildAnnotatedString {
+    val blue = SpanStyle(color = LinkBlue)
     var at = 0
     RichPattern.findAll(text).forEach { m ->
         append(text.substring(at, m.range.first))
         val time = m.groups[4]?.value
-        if (time != null) {
-            val ms = timeMs(time)
-            pushStringAnnotation(TIME_TAG, ms.toString())
+        val url = m.groups[3]?.value
+        when {
+            url != null -> {
+                // A sentence's closing punctuation is not part of the address.
+                val clean = url.trimEnd('.', ',', ')', '!', '?', ';', ':', '"', '\'')
+                withLink(LinkAnnotation.Url(clean, TextLinkStyles(blue))) { append(clean) }
+                append(url.substring(clean.length))
+            }
+            time != null -> {
+                val ms = timeMs(time)
+                pushStringAnnotation(TIME_TAG, ms.toString())
+                if (onTime != null) {
+                    withLink(LinkAnnotation.Clickable(TIME_TAG, TextLinkStyles(blue)) { onTime(ms) }) { append(m.value) }
+                } else {
+                    withStyle(blue) { append(m.value) }
+                }
+                pop()
+            }
+            else -> withStyle(blue) { append(m.value) }
         }
-        withStyle(SpanStyle(color = LinkBlue)) { append(m.value) }
-        if (time != null) pop()
         at = m.range.last + 1
     }
     append(text.substring(at))

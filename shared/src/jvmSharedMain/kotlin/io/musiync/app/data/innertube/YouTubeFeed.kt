@@ -204,6 +204,14 @@ object YouTubeFeedParser {
         return FeedChip(title, tokenIn(o), o["isSelected"]?.let { (it as? JsonPrimitive)?.contentOrNull } == "true")
     }
 
+    /** (playlistId, title) of each row in a `playlist/get_add_to_playlist` response. */
+    fun addToPlaylistOptions(response: JsonElement): List<Pair<String, String>> =
+        findAll(response, "playlistAddToOptionRenderer").mapNotNull { o ->
+            val id = o.str("playlistId") ?: return@mapNotNull null
+            val title = text(o["title"]) ?: return@mapNotNull null
+            id to title
+        }.distinctBy { it.first }
+
     /** The first `continuationCommand.token` (or older `nextContinuationData`) under [o]. */
     fun tokenIn(o: JsonElement): String? =
         findAll(o, "continuationCommand").firstNotNullOfOrNull { it.str("token") }

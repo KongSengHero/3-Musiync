@@ -28,11 +28,16 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
+import com.metrolist.innertubex.sabr.ExperimentalSabrApi
+import com.metrolist.innertubex.sabr.SabrBootstrap
+import com.metrolist.innertubex.sabr.SabrVideoStream
 import io.musiync.app.data.Http
 import io.musiync.app.data.TrackLog
 import io.musiync.app.data.innertube.InnerTubeXResolver
@@ -83,8 +88,15 @@ object MusicVideoEngine {
     private const val IGNORE_DRIFT_MS = 25L
     private const val SYNC_EVERY_MS = 250L
 
-    /** No drift seek this soon after the audio's rate changed. */
+    /** No drift correction this soon after the audio's rate changed. */
     private const val SPEED_SETTLE_MS = 700L
+
+    /** The longest the sound waits for the picture's first frame. */
+    private const val HOLD_MAX_MS = 8_000L
+
+    /** Buffered before the picture starts, and again after running dry (ExoPlayer's are 2.5 s and 5 s). */
+    private const val START_BUFFER_MS = 500
+    private const val REBUFFER_MS = 1_500
 
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
@@ -102,6 +114,10 @@ object MusicVideoEngine {
 
     private var controller: Player? = null
     private var player: ExoPlayer? = null
+    private var appContext: Context? = null
+
+    /** The SABR byte stream behind the loaded picture, when YouTube serves it only that way. */
+    private var sabrInput: SabrInputStream? = null
     private class Surface(val view: TextureView, val priority: Int)
 
     private val surfaces = ArrayList<Surface>()
@@ -191,7 +207,55 @@ object MusicVideoEngine {
     /** The picture's width over its height. */
     val aspect: StateFlow<Float> = _aspect.asStateFlow()
 
+    /** A video opened on the watch page whose sound must wait for its picture, until its track starts. */
+    private var holdFor: String? = null
+
+    /** The video whose sound this paused, to be played again at its first frame. */
+    private var pausedFor: String? = null
+    private var holdJob: Job? = null
+
+    /**
+     * [videoId] was just opened on the watch page: its sound starts paused and
+     * plays at the picture's first frame (or after [HOLD_MAX_MS]), so the two
+     * start together. Nothing is held for a video already running. Main thread.
+     */
+    fun holdSound(videoId: String) {
+        holdFor = videoId
+        holdJob?.cancel()
+        holdJob = scope.launch {
+            delay(HOLD_MAX_MS)
+            holdFor = null
+            resumeSound()
+        }
+        checkHold()
+    }
+
+    /** Pauses the held track the moment it is the player's and set to play, before it is heard. */
+    private fun checkHold() {
+        val c = controller ?: return
+        val id = holdFor ?: return
+        if (c.currentMediaItem?.toSong()?.videoId != id) return
+        if (_shownVideoId.value == id || c.currentPosition > 3_000 || !MusicOnlyPlayback.showsPicture(id)) {
+            holdFor = null
+            return
+        }
+        if (!c.playWhenReady) return
+        holdFor = null
+        pausedFor = id
+        c.pause()
+    }
+
+    /** Plays the sound held for its picture, if the player is still on that track. */
+    private fun resumeSound() {
+        val id = pausedFor ?: return
+        pausedFor = null
+        holdJob?.cancel()
+        val c = controller ?: return
+        if (c.currentMediaItem?.toSong()?.videoId == id && !c.playWhenReady) c.play()
+    }
+
     private val controllerListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = checkHold()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refresh()
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playing.value = isPlaying
@@ -217,6 +281,7 @@ object MusicVideoEngine {
         override fun onRenderedFirstFrame() {
             _frameOn.value = top()
             _shownVideoId.value = loadedId
+            if (loadedId == pausedFor) resumeSound()
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -228,6 +293,7 @@ object MusicVideoEngine {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) player?.let { sabrInput?.endPlaybackSeek(it.currentPosition) }
             if (playbackState == Player.STATE_READY && seekStartedAt > 0L) {
                 val took = System.currentTimeMillis() - seekStartedAt
                 seekLeadMs = ((seekLeadMs + took) / 2).coerceIn(0L, 1_500L)
@@ -259,6 +325,7 @@ object MusicVideoEngine {
             }
             noPicture += id
             unload()
+            resumeSound()
         }
     }
 
@@ -314,7 +381,12 @@ object MusicVideoEngine {
         }
     }
 
-    private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
+    private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.also { appContext = it })
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15_000, 50_000, START_BUFFER_MS, REBUFFER_MS)
+                .build(),
+        )
         .build()
         .apply {
             volume = 0f
@@ -474,12 +546,14 @@ object MusicVideoEngine {
                 // (which clears [noPicture]), the rest not at all. A network
                 // failure is asked again on the next surface or track change.
                 if (e.reason != StreamResolveException.Reason.NETWORK) noPicture += videoId
+                resumeSound()
                 return@launch
             } catch (e: Exception) {
                 // Not remembered as pictureless: the next surface or track
                 // change asks again.
                 TrackLog.w(TAG, "video: couldn't resolve the picture: ${e.message}", about = videoId)
                 if (loadedId == videoId) loadedId = null
+                resumeSound()
                 return@launch
             }
             if (loadedId != videoId) return@launch
@@ -487,17 +561,30 @@ object MusicVideoEngine {
             if (stream == null || (stream.aspect < MIN_VIDEO_ASPECT && videoId !in watched)) {
                 noPicture += videoId
                 loadedId = null
+                resumeSound()
                 return@launch
             }
             val exo = player ?: return@launch
-            val upstream = OkHttpDataSource.Factory(Http.client)
-                .setDefaultRequestProperties(stream.headers)
-            val source = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
-                .createMediaSource(MediaItem.fromUri(stream.url))
+            val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val sabr = stream.sabr
+            val source = if (sabr != null) {
+                val input = sabrSource(sabr, start)
+                sabrInput = input
+                ProgressiveMediaSource.Factory(DataSource.Factory { SeekableMediaDataSource(input) })
+                    .createMediaSource(
+                        MediaItem.Builder().setUri(stream.url)
+                            .apply { stream.mimeType.substringBefore(';').takeIf { it.isNotBlank() }?.let(::setMimeType) }
+                            .build(),
+                    )
+            } else {
+                val upstream = OkHttpDataSource.Factory(Http.client)
+                    .setDefaultRequestProperties(stream.headers)
+                ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
+                    .createMediaSource(MediaItem.fromUri(stream.url))
+            }
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             exo.setMediaSource(source, start + lead(controller?.playbackParameters?.speed ?: 1f))
             exo.playWhenReady = controller?.isPlaying == true
             exo.prepare()
@@ -506,6 +593,25 @@ object MusicVideoEngine {
             startSync()
         }
     }
+
+    /** InnerTubeX's SABR video, paced by the picture's own position, as a seekable byte stream. */
+    @kotlin.OptIn(ExperimentalSabrApi::class)
+    private fun sabrSource(bootstrap: SabrBootstrap, startMs: Long): SabrInputStream =
+        SabrInputStream(
+            mediaSize = bootstrap.selectedVideoContentLengthBytes,
+            streamFactory = { initial, position ->
+                SabrVideoStream(
+                    httpClient = InnerTubeXResolver.sabrHttp,
+                    bootstrap = bootstrap,
+                    playbackPositionMs = position,
+                    initialPlayerTimeMs = initial,
+                    logger = InnerTubeXResolver.itxLogger,
+                ).chunks()
+            },
+            expectedDurationMs = bootstrap.durationMs.takeIf { it > 0L },
+            startImmediately = false,
+            tempDirectory = (appContext ?: error("no context")).cacheDir,
+        ).apply { updatePlaybackPosition(startMs) }
 
     private fun cachedStream(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
         val (stream, askedFor, at) = streams[videoId] ?: return null
@@ -530,6 +636,8 @@ object MusicVideoEngine {
             it.stop()
             it.clearMediaItems()
         }
+        sabrInput?.closeAsync()
+        sabrInput = null
         while (streams.size > 8) streams.remove(streams.keys.first())
     }
 
@@ -548,6 +656,8 @@ object MusicVideoEngine {
         val audio = controller ?: return
         val exo = player ?: return
         if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
+        // SABR fetches ahead of where the picture is, not of where the file was opened.
+        sabrInput?.updatePlaybackPosition(exo.currentPosition)
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()
@@ -562,10 +672,13 @@ object MusicVideoEngine {
         // The rate first, before any early return, or a skipped tick leaves the picture at the old speed.
         setSpeed(exo, speed)
         if (exo.playbackState == Player.STATE_BUFFERING) return
+        // Just after a rate change the controller's position is a guess at the old rate:
+        // correcting to it is what made 2x stutter and crawl. Run at the new rate and wait.
+        if (now - speedChangedAt < SPEED_SETTLE_MS) return
         val drift = exo.currentPosition - audioPos
         // A faster clock runs further between ticks; the same window in wall time.
         if (abs(drift) > SEEK_DRIFT_MS * speed.coerceAtLeast(1f)) {
-            if (now - lastSeekAt > SEEK_COOLDOWN_MS && now - speedChangedAt > SPEED_SETTLE_MS) seek(exo, audioPos + lead(speed))
+            if (now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + lead(speed))
             return
         }
         // Catch up (or wait) over about a second, rather than jumping.
@@ -579,6 +692,7 @@ object MusicVideoEngine {
     private fun seek(exo: ExoPlayer, positionMs: Long) {
         lastSeekAt = System.currentTimeMillis()
         seekStartedAt = lastSeekAt
+        sabrInput?.beginPlaybackSeek(positionMs)
         exo.seekTo(positionMs.coerceAtLeast(0L))
     }
 
@@ -591,8 +705,8 @@ object MusicVideoEngine {
     /** Narrower than this is a cover held still, not a picture worth showing. */
     private const val MIN_VIDEO_ASPECT = 1.2f
 
-    /** Where Auto opens, as on the web player: the top of YouTube's H.264 ladder. */
-    private const val AUTO_HEIGHT = 1080
+    /** Where Auto opens: 720p, as YouTube's phone app does, quick to start and steady at 2x. */
+    private const val AUTO_HEIGHT = 720
     private const val METERED_HEIGHT = 480
     private const val KEY_QUALITY = "quality"
 
