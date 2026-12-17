@@ -8583,9 +8583,8 @@ class PlaybackService : MediaLibraryService() {
             // becomes the new context). The in-app queue tap lands here too (as a
             // controller seek), so the notification, Auto, Wear and the app
             // all follow the one plan in [QueueTimeline.computeJumpOrder] —
-            // in particular, bypassed USER_QUEUE rows are re-pinned after the
-            // target rather than left behind the playhead, where
-            // [QueueCoordinator.consumePlayedUserQueue] would delete them.
+            // in particular, crossing USER_QUEUE rows to a CONTEXT row re-pins
+            // them after the target, and nothing skipped over is deleted.
             QueueCoordinator.jumpToQueueItem(
                 wrappedPlayer,
                 mediaItemIndex,

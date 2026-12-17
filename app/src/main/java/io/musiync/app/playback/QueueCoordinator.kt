@@ -97,30 +97,6 @@ object QueueCoordinator {
         }
     }
 
-    /**
-     * Prunes played USER_QUEUE items once playback has transitioned into CONTEXT.
-     *
-     * Invariant: Once an item leaves the USER_QUEUE block and enters CONTEXT, all preceding
-     * consumed USER_QUEUE entries are safely removed so that Media3's native REPEAT_MODE_ALL
-     * will only cycle through CONTEXT items.
-     */
-    fun consumePlayedUserQueue(player: Player, tierAt: (Int) -> QueueTier = player::queueTierAt) {
-        val currentIndex = player.currentMediaItemIndex
-        if (currentIndex <= 0) return
-
-        if (player.currentMediaItem == null) return
-        if (tierAt(currentIndex) != QueueTier.CONTEXT) return
-
-        val playedIndices = mutableListOf<Int>()
-        for (i in 0 until currentIndex) {
-            if (tierAt(i) == QueueTier.USER_QUEUE) {
-                playedIndices.add(i)
-            }
-        }
-
-        player.removeRuns(playedIndices)
-    }
-
     /** @see QueueTimeline.buildJumpQueue */
     fun buildJumpQueue(
         currentTimeline: List<Song>,

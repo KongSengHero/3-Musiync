@@ -339,25 +339,6 @@ class QueueCoordinatorTest {
     }
 
     @Test
-    fun `consumePlayedUserQueue prunes user queue items when entering context`() {
-        var currentIndex = 2
-        val songs = listOf(
-            testSong("u1", tier = QueueTier.USER_QUEUE),
-            testSong("u2", tier = QueueTier.USER_QUEUE),
-            testSong("c1", tier = QueueTier.CONTEXT),
-            testSong("c2", tier = QueueTier.CONTEXT),
-        )
-        val items = songs.map { it.toMediaItem() }.toMutableList()
-        val player = createFakePlayer(items, currentIndex = { currentIndex })
-
-        QueueCoordinator.consumePlayedUserQueue(player, tierAt(songs, items))
-
-        assertEquals(2, items.size)
-        assertEquals("c1", items[0].mediaId)
-        assertEquals("c2", items[1].mediaId)
-    }
-
-    @Test
     fun `buildJumpQueue to autoplay track preserves all future user queue items and promotes target to context`() {
         val timeline = listOf(
             testSong("now", tier = QueueTier.CONTEXT),

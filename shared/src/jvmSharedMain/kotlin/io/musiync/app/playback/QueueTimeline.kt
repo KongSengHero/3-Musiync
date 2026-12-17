@@ -259,16 +259,6 @@ object QueueTimeline {
         ((currentIndex + 1).coerceAtLeast(0) until tiers.size).filter { tiers[it] == QueueTier.USER_QUEUE }
 
     /**
-     * Indices of played USER_QUEUE rows to prune once playback has moved into CONTEXT, so repeat-all
-     * only cycles the context. Empty while a hand-queued track (or AutoPlay) is the one playing.
-     */
-    fun playedUserQueueIndices(tiers: List<QueueTier>, currentIndex: Int): List<Int> {
-        if (currentIndex !in tiers.indices || currentIndex == 0) return emptyList()
-        if (tiers[currentIndex] != QueueTier.CONTEXT) return emptyList()
-        return (0 until currentIndex).filter { tiers[it] == QueueTier.USER_QUEUE }
-    }
-
-    /**
      * The order a queue goes in when it is started while shuffle is on: the picked track leads, the
      * listener's own queue stays pinned in order behind it, and the context and AutoPlay sections are
      * each shuffled among themselves.
