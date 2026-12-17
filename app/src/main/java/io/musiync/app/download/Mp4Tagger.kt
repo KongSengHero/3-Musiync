@@ -87,6 +87,34 @@ object Mp4Tagger {
     }
 
     /**
+     * A downloaded video's tags as one `udta` box, for [VideoDownload] to append
+     * to the end of a `moov` that is the file's last box — which shifts no chunk
+     * offset, so the file never has to be held in memory. Null when there is
+     * nothing to write.
+     */
+    fun videoUdta(
+        title: String,
+        channel: String,
+        date: String?,
+        description: String?,
+        url: String,
+        cover: ByteArray?,
+        coverIsPng: Boolean,
+    ): ByteArray? {
+        val items = mutableListOf<ByteArray>()
+        if (title.isNotBlank()) items += textItem("©nam", title)
+        if (channel.isNotBlank()) items += textItem("©ART", channel)
+        if (!date.isNullOrBlank()) items += textItem("©day", date)
+        if (!description.isNullOrBlank()) {
+            items += textItem("desc", description)
+            items += textItem("ldes", description)
+        }
+        items += textItem("©cmt", url)
+        if (cover != null && cover.isNotEmpty()) items += coverItem(cover, coverIsPng)
+        return udtaAtom(metaAtom(ilstAtom(items)))
+    }
+
+    /**
      * The tag editor's save for an M4A: every field in [tags], replacing the
      * file's metadata rather than adding beside it. jaudiotagger refuses the
      * fragmented MP4 YouTube audio arrives as; this is the same single

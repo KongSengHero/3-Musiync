@@ -27,6 +27,8 @@ data class SongInfo(
     val comments: String? = null,
     /** The upload's own date (yyyy-mm-dd), what a video's info shows. */
     val published: String? = null,
+    /** The video's description; written into a downloaded video's tags. */
+    val description: String? = null,
     val failed: Boolean = false,
 )
 
@@ -59,7 +61,8 @@ object SongInfoRepository {
     }
 
     suspend fun load(song: Song): SongInfo = withContext(Dispatchers.IO) {
-        if (song.localUri != null || !Regex("[A-Za-z0-9_-]{11}").matches(song.videoId)) {
+        // A download keeps its YouTube id, so only ids that aren't one (device files) skip the fetch.
+        if (!Regex("[A-Za-z0-9_-]{11}").matches(song.videoId)) {
             return@withContext SongInfo(album = song.albumName)
         }
         val statistics = async {
@@ -138,6 +141,7 @@ internal object SongInfoParser {
             likes = (newLike ?: oldLike)?.withCount(),
             comments = comments,
             published = player.obj("microformat").obj("playerMicroformatRenderer").str("publishDate")?.take(10),
+            description = details.str("shortDescription")?.takeIf { it.isNotBlank() },
             failed = data == null,
         )
     }

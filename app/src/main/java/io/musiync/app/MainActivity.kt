@@ -2353,7 +2353,7 @@ private fun BitChordApp(
     // it decomposed into — see [Downloads.rememberCollection]. Null for a single
     // track, which is not a release however many of them are asked for one at a
     // time.
-    val startDownload: (List<Song>, DownloadTarget?) -> Unit = { requested, from ->
+    val startDownloadNow: (List<Song>, DownloadTarget?) -> Unit = { requested, from ->
         val saved = Downloads.saved.value
         // Already on disk, and already queued or running: neither needs asking
         // again. What's left is what a tap on "Download" actually means.
@@ -2377,7 +2377,7 @@ private fun BitChordApp(
         // release's order however the downloads happen to finish.
         val songs = requested
             .withIndex()
-            .filter { it.value.videoId !in saved }
+            .filter { it.value.videoId !in saved || Downloads.wantsVideo(it.value.videoId) }
             .map { (index, song) ->
                 val cover = from?.thumbnailUrl
                 val numbered = if (from != null && song.trackNumber == null) song.copy(trackNumber = index + 1) else song
@@ -2485,7 +2485,11 @@ private fun BitChordApp(
     val downloadFromCache: (List<Song>) -> Unit = { songs ->
         val cleaned = songs.map { it.copy(downloadFormat = null, localDateAddedSeconds = null) }
         Downloads.preferCachedCopy(cleaned.map { it.videoId })
-        startDownload(cleaned, null)
+        startDownloadNow(cleaned, null)
+    }
+    // Every other Download tap asks which quality first, audio or video; see [DownloadChoiceHost].
+    val startDownload: (List<Song>, DownloadTarget?) -> Unit = { songs, from ->
+        io.musiync.app.ui.components.DownloadAsk.ask(songs, from, startDownloadNow)
     }
     val removedFromCacheMessage = stringResource(R.string.removed_from_cache)
     // Takes tracks out of the song cache — the folder's selection, or one
@@ -5730,6 +5734,8 @@ private fun BitChordApp(
             BackHandler(onBack = dismissDiwali)
             DiwaliGreetingScreen(onDismiss = dismissDiwali)
         }
+
+        io.musiync.app.ui.components.DownloadChoiceHost(hazeState)
 
         // ---- Update available (once per launch; held until the welcome and Diwali greeting are done) ----
         if (showUpdateDialog && onboardingComplete && !showDiwali) {

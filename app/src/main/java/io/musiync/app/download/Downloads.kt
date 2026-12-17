@@ -229,6 +229,22 @@ object Downloads {
      */
     private val fromCache = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** What the download sheet picked per track; absent means the Download quality setting. Kept through a failure so Retry asks for the same. */
+    private val choices = java.util.concurrent.ConcurrentHashMap<String, DownloadChoice>()
+
+    /** Records the sheet's pick for [videoIds]. Call before [enqueue]. */
+    fun choose(videoIds: Collection<String>, choice: DownloadChoice) {
+        videoIds.forEach { choices[it] = choice }
+    }
+
+    /** A video pick replaces an audio-only download, so it is not filtered out as already saved. */
+    fun wantsVideo(videoId: String): Boolean = choices[videoId]?.videoHeight != null
+
+    /** The saved file for [videoId] when it is a video download (picture and sound), else null. */
+    fun savedVideoUri(videoId: String): String? = _savedMetadata.value[videoId]
+        ?.takeIf { it.downloadFormat?.startsWith(VideoDownload.BADGE_PREFIX) == true }
+        ?.uri
+
     /** Marks [videoIds] as wanted from the song cache; see [fromCache]. Call before [enqueue]. */
     fun preferCachedCopy(videoIds: Collection<String>) {
         fromCache += videoIds
@@ -788,6 +804,7 @@ object Downloads {
                         albumName = meta.albumName,
                         localUri = meta.uri,
                         downloadFormat = downloadFormat,
+                        isVideo = downloadFormat?.startsWith(VideoDownload.BADGE_PREFIX) == true,
                         localDateAddedSeconds = dateAddedSeconds,
                         localDateModifiedSeconds = dateModifiedSeconds,
                     )
@@ -1002,7 +1019,15 @@ object Downloads {
         // which rung they are fetching, and re-reading the setting per call
         // would let a change made mid-download splice two renditions into
         // one file.
-        val quality = AppSettings.downloadQuality.value
+        val choice = choices[song.videoId]
+        val quality = choice?.audio ?: AppSettings.downloadQuality.value
+        // A source row has no YouTube picture to fetch.
+        if (choice?.videoHeight != null && SourceRegistry.parseTrackKey(song.videoId) == null) {
+            VideoDownload.route(context, track, choice.videoHeight, quality)?.let { route ->
+                return@withContext Prepared(song.videoId, track, route = route, alreadyAt = null)
+            }
+            Log.d(TAG, "no picture for ${song.videoId}; saving its audio")
+        }
 
         // Asked before the lookup rather than after it, unlike the check on the
         // route's own filename below. A file already sitting in Music under a
@@ -1111,7 +1136,8 @@ object Downloads {
                 }
 
                 val name = DownloadStore.fileNameFor(track, route.extension)
-                val alreadyThere = DownloadStore.existing(context, name)
+                // A video never adopts a same-named file: that may be the track's audio download.
+                val alreadyThere = if (route.mimeType.startsWith("video/")) null else DownloadStore.existing(context, name)
                 if (alreadyThere != null) {
                     Log.d(TAG, "$name is already in Music; adopting it")
                     remember(song, track, alreadyThere)
@@ -1511,6 +1537,7 @@ object Downloads {
 
     /** Back to "not downloaded" — used for success, where [saved] takes over, and for cancellation. */
     private fun clear(videoId: String) {
+        choices.remove(videoId)
         _active.update { it - videoId }
     }
 

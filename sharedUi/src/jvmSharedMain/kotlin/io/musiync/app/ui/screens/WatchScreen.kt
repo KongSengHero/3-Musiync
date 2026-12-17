@@ -150,6 +150,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -486,7 +490,7 @@ private fun AppQueuePanel(player: WatchPlayer, onClose: () -> Unit) {
 /**
  * The picture and its controls, as YouTube's player: tap for the controls,
  * double-tap a side to skip ten seconds, swipe down to minimize, swipe up for
- * full screen, pinch (full screen) to fill or fit the screen.
+ * full screen, pinch to zoom and drag to pan while zoomed, as in a photo viewer.
  */
 @Composable
 private fun VideoArea(
@@ -518,7 +522,11 @@ private fun VideoArea(
     val barLift = if (full) 58.dp else 0.dp
     val barInset = if (full) 24.dp else 0.dp
     var dragFraction by remember { mutableStateOf<Float?>(null) }
-    var fill by remember { mutableStateOf(false) }
+    // Pinch zoom (1x-5x) and the pan around the zoomed picture, from the box's centre.
+    var zoom by remember(videoId) { mutableFloatStateOf(1f) }
+    var pan by remember(videoId) { mutableStateOf(Offset.Zero) }
+    // The thumbnail only stands in until the first frame: left under the picture, its edges show past a fitted video.
+    var rendered by remember(videoId) { mutableStateOf(false) }
     // -1 / +1 while the "10 seconds" hint shows on that side.
     var skipHint by remember { mutableIntStateOf(0) }
     // Rapid double-taps on one side stack (10, 20, 30 s) from where the first one started.
@@ -534,7 +542,7 @@ private fun VideoArea(
             controls = false
         }
     }
-    LaunchedEffect(player.fullscreen) { if (!player.fullscreen) fill = false }
+    LaunchedEffect(player.fullscreen) { zoom = 1f; pan = Offset.Zero }
     // Read in draw and layout only, so the playhead's tick redraws the bar
     // without recomposing the whole player twice a second.
     val fraction = {
@@ -546,7 +554,7 @@ private fun VideoArea(
     var boosted by remember { mutableStateOf<Float?>(null) }
     val latestPull by rememberUpdatedState(onPull to onPullEnd)
     Box(
-        modifier.background(Color.Black)
+        modifier.clipToBounds().background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -592,26 +600,41 @@ private fun VideoArea(
                     latestPull.first(amount)
                 }
             }
-            .pointerInput(Unit) {
-                // Two fingers only, so a one-finger swipe stays a swipe.
+            .pointerInput(videoId) {
+                // Two fingers zoom; one finger pans only once zoomed in, so at 1x a swipe stays a swipe.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var zoom = 1f
                     do {
                         val event = awaitPointerEvent()
-                        if (event.changes.count { it.pressed } >= 2) {
-                            zoom *= event.calculateZoom()
-                            event.changes.forEach { it.consume() }
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers >= 2 || (fingers == 1 && zoom > 1f)) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val step = if (fingers >= 2) event.calculateZoom() else 1f
+                            val next = (zoom * step).coerceIn(1f, MAX_VIDEO_ZOOM)
+                            val focus = event.calculateCentroid(useCurrent = true) - center
+                            // Keeps the point under the fingers where it is while scaling, then follows the drag.
+                            val moved = (pan - focus) * (next / zoom) + focus + event.calculatePan()
+                            val limit = Offset(size.width * (next - 1f) / 2f, size.height * (next - 1f) / 2f)
+                            zoom = next
+                            pan = Offset(moved.x.coerceIn(-limit.x, limit.x), moved.y.coerceIn(-limit.y, limit.y))
+                            if (event.changes.any { it.positionChanged() }) event.changes.forEach { it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
-                    if (latestPlayer.fullscreen) {
-                        if (zoom > 1.1f) fill = true else if (zoom < 0.9f) fill = false
-                    }
                 }
             },
     ) {
-        AsyncImage(thumbnailUrl ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg", null, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
-        PlayerPlatform.host.MusicVideo(videoId = videoId, fit = !fill, onRenderedChanged = {}, modifier = Modifier.matchParentSize())
+        if (!rendered) AsyncImage(thumbnailUrl ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg", null, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
+        PlayerPlatform.host.MusicVideo(
+            videoId = videoId,
+            fit = true,
+            onRenderedChanged = { rendered = it },
+            modifier = Modifier.matchParentSize().graphicsLayer {
+                scaleX = zoom
+                scaleY = zoom
+                translationX = pan.x
+                translationY = pan.y
+            },
+        )
         if (WatchMode.captions) Captions(videoId, player.position, Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp + barLift, start = 24.dp, end = 24.dp))
         if (skipHint != 0) {
             // On a dark disc, so the white stays readable over a bright picture.
@@ -1977,3 +2000,6 @@ private fun clock(ms: Long): String {
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
+
+/** How far the watch page's picture pinches in. */
+private const val MAX_VIDEO_ZOOM = 5f
