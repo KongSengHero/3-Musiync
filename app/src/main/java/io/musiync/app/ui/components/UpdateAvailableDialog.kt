@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,7 +59,11 @@ internal val SCRIM_COLOR = Color.Black.copy(alpha = 0.28f)
 private val DOWNLOAD_ROW_HEIGHT = 4.dp
 
 /** How much of the card's height the release notes are allowed to fill before scrolling. */
-private val NOTES_MAX_HEIGHT = 220.dp
+private val NOTES_MAX_HEIGHT = 340.dp
+
+/** Wider than a system alert: it carries the release notes. */
+private val UPDATE_WIDTH = 360.dp
+private val UPDATE_CORNER = 22.dp
 
 /**
  * Once-per-launch nudge that a newer build is on GitHub Releases — the top
@@ -94,11 +99,19 @@ fun UpdateAvailableDialog(
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val state by AppUpdateChecker.download.collectAsStateWithLifecycle()
-    val shape = AppCornerShape(ALERT_CORNER)
+    val shape = AppCornerShape(UPDATE_CORNER)
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            // The app behind goes soft as well as dim, so the card is all there is to read.
+            .then(
+                if (reduceDynamicBlur) {
+                    Modifier
+                } else {
+                    Modifier.optimizedHazeEffect(state = hazeState, style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.surface))
+                },
+            )
             .background(SCRIM_COLOR)
             // Tapping the scrim reads the same as Remind Me Later — nothing
             // about this update is mandatory, so backing out of it should be as
@@ -113,7 +126,9 @@ fun UpdateAvailableDialog(
     ) {
         Column(
             modifier = Modifier
-                .width(ALERT_WIDTH)
+                .padding(horizontal = 20.dp)
+                .widthIn(max = UPDATE_WIDTH)
+                .fillMaxWidth()
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
@@ -136,13 +151,13 @@ fun UpdateAvailableDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
+                    .padding(horizontal = 22.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = stringResource(R.string.software_update),
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.W600,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
@@ -159,10 +174,10 @@ fun UpdateAvailableDialog(
                         else ->
                             stringResource(R.string.update_available_body, version)
                     },
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
@@ -214,7 +229,7 @@ fun UpdateAvailableDialog(
                             .fillMaxWidth()
                             .padding(top = 12.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.W600,
                         ),
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),

@@ -236,7 +236,10 @@ internal fun InlineQueue(
     collapsePlayerOnScroll: Boolean = false,
     onRevealPlayer: () -> Unit = {},
     onHidePlayer: () -> Unit = {},
-    /** Shows played tracks whatever the "Show queue history" setting says, as YouTube's queue does. */
+    /**
+     * YouTube's queue: played tracks shown whatever the "Show queue history" setting says,
+     * and the whole queue as one run in its order, the playing row lit in place, without headings.
+     */
     alwaysShowHistory: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -265,7 +268,12 @@ internal fun InlineQueue(
     // Include the entry key because trimming history can leave the index unchanged.
     var hasScrolledOnce by remember { mutableStateOf(false) }
     LaunchedEffect(currentIndex, nowPlaying?.key, showHistory) {
-        val nowPlayingRow = if (tracks.history.isEmpty()) 0 else tracks.history.size + 1
+        // In one run (YouTube's own), there are no headings to count.
+        val nowPlayingRow = when {
+            alwaysShowHistory -> tracks.history.size
+            tracks.history.isEmpty() -> 0
+            else -> tracks.history.size + 1
+        }
         val scrolledAway = listState.firstVisibleItemIndex != nowPlayingRow || listState.firstVisibleItemScrollOffset != 0
         if (drag.held == null && nowPlaying != null && scrolledAway) {
             if (hasScrolledOnce) {
@@ -310,7 +318,7 @@ internal fun InlineQueue(
                 contentPadding = PaddingValues(horizontal = PLAYER_GUTTER),
             ) {
                 if (tracks.history.isNotEmpty()) {
-                    item(key = "header-history") {
+                    if (!alwaysShowHistory) item(key = "header-history") {
                         QueueHeading(
                             title = stringResource(Res.string.previously_played),
                             modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
@@ -328,7 +336,7 @@ internal fun InlineQueue(
                     }
                 }
                 if (nowPlaying != null) {
-                    item(key = "header-now-playing") {
+                    if (!alwaysShowHistory) item(key = "header-now-playing") {
                         QueueHeading(
                             title = stringResource(Res.string.now_playing),
                             modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
@@ -346,7 +354,7 @@ internal fun InlineQueue(
                     }
                 }
                 if (tracks.user.isNotEmpty()) {
-                    item(key = "header-user-queue") {
+                    if (!alwaysShowHistory) item(key = "header-user-queue") {
                         QueueHeading(
                             title = stringResource(Res.string.next_in_queue),
                             modifier = Modifier.padding(top = 16.dp, bottom = 6.dp).then(queueMotion()),
@@ -357,7 +365,7 @@ internal fun InlineQueue(
                     queueSection(tracks.user, QueueSection.USER, drag, controlsLocked, onJumpTo, onRemove)
                 }
                 if (tracks.context.isNotEmpty()) {
-                    item(key = "header-context") {
+                    if (!alwaysShowHistory) item(key = "header-context") {
                         QueueHeading(
                             title = if (contextTitle != null) {
                                 stringResource(Res.string.next_from, contextTitle)

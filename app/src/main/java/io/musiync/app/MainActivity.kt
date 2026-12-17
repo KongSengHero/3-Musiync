@@ -3272,7 +3272,13 @@ private fun BitChordApp(
                                                 entry.artist.takeIf { it.isNotBlank() },
                                                 android.text.format.DateUtils.getRelativeTimeSpanString(entry.playedAt).toString(),
                                             ),
-                                            onClick = { playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY)) },
+                                            // One item and its radio, as YouTube's own history plays it, not the whole history.
+                                            onClick = {
+                                                val song = songs[index]
+                                                if (entry.isVideo) MusicOnlyPlayback.keep(song.videoId)
+                                                playRadio(song, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
+                                                if (entry.isVideo) WatchMode.watch(song.videoId)
+                                            },
                                             onMore = { openSongMenu(songs[index]) },
                                         )
                                         }
@@ -6751,6 +6757,7 @@ private fun WatchOverlay(
     var fullscreen by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(controller?.playbackParameters?.speed ?: 1f) }
     var settingsOpen by remember { mutableStateOf(false) }
+    val watchBackdrop = rememberSnapshotBackdrop()
     val activity = LocalContext.current as? android.app.Activity
     val orientation = io.musiync.app.ui.theme.rememberScreenOrientation()
     var wasFullscreen by remember { mutableStateOf(false) }
@@ -6789,6 +6796,7 @@ private fun WatchOverlay(
             restoreBars = false
         }
     }
+    Box(Modifier.fillMaxSize().snapshotBackdropSource(watchBackdrop, floor = MaterialTheme.colorScheme.background)) {
     WatchScreen(
         videoId = playing?.videoId ?: seed,
         playlistId = playlistId,
@@ -6831,8 +6839,20 @@ private fun WatchOverlay(
         actions = actions,
         onCollapse = WatchMode::minimize,
     )
+    }
+    // The watch page's still, for the settings menu's glass: taken as it opens, let go after.
+    LaunchedEffect(settingsOpen) {
+        if (settingsOpen && !AppSettings.reduceDynamicBlur.value && isGlassSupported()) {
+            watchBackdrop.capture()
+        } else {
+            delay(SNAPSHOT_RELEASE_DELAY_MS)
+            watchBackdrop.release()
+        }
+    }
     io.musiync.app.ui.player.WatchSettingsMenu(
         open = settingsOpen,
+        videoId = playing?.videoId ?: seed,
+        backdrop = watchBackdrop,
         onDismiss = { settingsOpen = false },
         speed = speed,
         onSpeed = { value ->

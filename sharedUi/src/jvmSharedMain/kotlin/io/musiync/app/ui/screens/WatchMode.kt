@@ -31,6 +31,9 @@ object WatchMode {
     /** Captions over the picture, on for every video until turned off. */
     var captions by mutableStateOf(false)
 
+    /** The caption track picked in settings ([io.musiync.app.data.innertube.CaptionTrack.key]); null picks one. */
+    var captionTrack by mutableStateOf<String?>(null)
+
     /** The watch page open over the app: the video, and the YouTube playlist it is in. */
     var watching by mutableStateOf<Pair<String, String?>?>(null)
         private set

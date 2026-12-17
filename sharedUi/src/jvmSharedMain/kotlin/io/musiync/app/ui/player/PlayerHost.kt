@@ -70,6 +70,12 @@ interface PlayerHost {
     /** The playing music video's width over its height. */
     val musicVideoAspect: StateFlow<Float> get() = DefaultVideoAspect
 
+    /** Whether the playing music video's picture is buffering. */
+    val musicVideoLoading: StateFlow<Boolean> get() = NotLoading
+
+    /** How far into the playing music video its picture has loaded, in ms. */
+    val musicVideoBufferedMs: StateFlow<Long> get() = NothingBuffered
+
     /** The heights the playing music video offers, and which one is held. */
     val musicVideoQuality: StateFlow<MusicVideoQualityUi> get() = NoVideoQuality
 
@@ -170,6 +176,8 @@ private val NoCast = MutableStateFlow(CastUi())
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 private val NoVideoQuality = MutableStateFlow(MusicVideoQualityUi())
+private val NotLoading = MutableStateFlow(false)
+private val NothingBuffered = MutableStateFlow(0L)
 
 /** What the video quality box draws — the web player's VideoQuality, by the same rules. */
 data class MusicVideoQualityUi(

@@ -164,9 +164,9 @@ object QueueTimeline {
      *    - If no [QueueTier.USER_QUEUE] items were crossed: pure seek preserving timeline and all following items.
      *    - If [QueueTier.USER_QUEUE] items were crossed (Option B): all unplayed [QueueTier.USER_QUEUE] items
      *      are pinned contiguously immediately after target; preceding context items remain in history.
-     * 3. [QueueTier.USER_QUEUE]: Bypassed manual queue items are pruned; subsequent user queue and context follow.
+     * 3. [QueueTier.USER_QUEUE]: pure seek; the rows skipped over stay behind the playhead.
      * 4. [QueueTier.AUTOPLAY]: Target is promoted to [QueueTier.CONTEXT] (station pivot); future user queue is
-     *    preserved behind it; old context and bypassed autoplay are dropped.
+     *    preserved behind it; the context and autoplay skipped over stay behind the playhead.
      */
     fun computeJumpOrder(
         tiers: List<QueueTier>,
@@ -206,24 +206,22 @@ object QueueTimeline {
                     JumpOrderPlan(isPureSeek = false, newOrderIndices = order, newTargetIndex = newTarget)
                 }
             }
-            QueueTier.USER_QUEUE -> {
-                val history = (0..currentIndex).toList()
-                val target = listOf(targetIndex)
-                val subsequentUserQueue = (targetIndex + 1 until tiers.size).filter { tiers[it] == QueueTier.USER_QUEUE }
-                val upcomingContext = (currentIndex + 1 until tiers.size).filter { tiers[it] == QueueTier.CONTEXT }
-                val upcomingAutoplay = (currentIndex + 1 until tiers.size).filter { tiers[it] == QueueTier.AUTOPLAY }
-
-                val order = history + target + subsequentUserQueue + upcomingContext + upcomingAutoplay
-                JumpOrderPlan(isPureSeek = false, newOrderIndices = order, newTargetIndex = history.size)
-            }
+            // Rows skipped over stay where they are, behind the playhead, as YouTube's queue keeps them.
+            QueueTier.USER_QUEUE -> JumpOrderPlan(
+                isPureSeek = true,
+                newOrderIndices = tiers.indices.toList(),
+                newTargetIndex = targetIndex,
+            )
             QueueTier.AUTOPLAY -> {
                 val history = (0..currentIndex).toList()
-                val target = listOf(targetIndex)
-                val preservedUserQueue = (currentIndex + 1 until tiers.size).filter { tiers[it] == QueueTier.USER_QUEUE }
-                val subsequentAutoplay = (targetIndex + 1 until tiers.size).filter { tiers[it] == QueueTier.AUTOPLAY }
+                val between = (currentIndex + 1 until targetIndex)
+                val skipped = between.filter { tiers[it] != QueueTier.USER_QUEUE }
+                val preservedUserQueue = between.filter { tiers[it] == QueueTier.USER_QUEUE }
+                val following = (targetIndex + 1 until tiers.size).toList()
 
-                val order = history + target + preservedUserQueue + subsequentAutoplay
-                JumpOrderPlan(isPureSeek = false, newOrderIndices = order, newTargetIndex = history.size, promoteTargetToContext = true)
+                val order = history + skipped + listOf(targetIndex) + preservedUserQueue + following
+                val newTarget = history.size + skipped.size
+                JumpOrderPlan(isPureSeek = false, newOrderIndices = order, newTargetIndex = newTarget, promoteTargetToContext = true)
             }
         }
     }

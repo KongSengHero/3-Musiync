@@ -674,6 +674,46 @@ private fun StackedMenuSheet(
 ) {
     val progress = remember { Animatable(0f) }
     val shownScale by animateFloatAsState(scale, label = "stackedSheetScale")
+    val scope = rememberCoroutineScope()
+    // Pulled down past a quarter of its height, or flung, it closes, as the first sheet does.
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var sheetHeight by remember { mutableIntStateOf(0) }
+    val settle: (Float) -> Unit = { velocity ->
+        if (dragPx > sheetHeight * 0.25f || velocity > 1800f) {
+            onPop()
+        } else {
+            scope.launch { animate(dragPx, 0f) { value, _ -> dragPx = value } }
+        }
+    }
+    // Rows that scroll take the drag first; a pull once they are at the top moves the sheet.
+    val pull = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && dragPx > 0f && source == NestedScrollSource.UserInput) {
+                    val used = maxOf(available.y, -dragPx)
+                    dragPx += used
+                    return Offset(0f, used)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    dragPx += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragPx > 0f) {
+                    settle(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     LaunchedEffect(entry.leaving) {
         if (!entry.leaving) {
             progress.animateTo(
@@ -707,15 +747,28 @@ private fun StackedMenuSheet(
                 .padding(top = topInset)
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
+                .onSizeChanged { sheetHeight = it.height }
                 .graphicsLayer {
                     val p = progress.value
-                    if (reduceMotion) alpha = p.coerceIn(0f, 1f) else translationY = (1f - p) * size.height
+                    if (reduceMotion) {
+                        alpha = p.coerceIn(0f, 1f)
+                        translationY = dragPx
+                    } else {
+                        translationY = (1f - p) * size.height + dragPx
+                    }
                     scaleX = shownScale
                     scaleY = shownScale
                     transformOrigin = TransformOrigin(0.5f, 0f)
                 }
                 .pointerInput(Unit) {}
-                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState, shape = MenuSheetShape),
+                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState, shape = MenuSheetShape)
+                .draggable(
+                    state = rememberDraggableState { delta -> dragPx = (dragPx + delta).coerceAtLeast(0f) },
+                    orientation = Orientation.Vertical,
+                    enabled = !entry.leaving,
+                    onDragStopped = { velocity -> settle(velocity) },
+                )
+                .nestedScroll(pull),
         ) {
             Column(
                 Modifier

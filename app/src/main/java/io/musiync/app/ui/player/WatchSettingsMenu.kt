@@ -40,14 +40,26 @@ import io.musiync.app.ui.components.LocalMenuStack
 import io.musiync.app.ui.components.iosMenuColors
 import io.musiync.app.ui.screens.WatchMode
 import kotlin.math.roundToInt
+import androidx.compose.runtime.produceState
+import io.musiync.app.data.innertube.CaptionTrack
+import io.musiync.app.data.innertube.YouTubeCaptions
+import io.musiync.app.ui.components.backdrop.Backdrop
+import java.util.Locale
 
 /**
  * The watch page's settings, as the app's glass menu: Quality, Playback speed
  * and Captions, each opening its own sheet stacked over this one.
  */
 @Composable
-fun WatchSettingsMenu(open: Boolean, onDismiss: () -> Unit, speed: Float, onSpeed: (Float) -> Unit) {
-    IosMenuPopover(item = if (open) Unit else null, anchor = null, onDismiss = onDismiss) {
+fun WatchSettingsMenu(
+    open: Boolean,
+    videoId: String,
+    onDismiss: () -> Unit,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    backdrop: Backdrop? = null,
+) {
+    IosMenuPopover(item = if (open) Unit else null, anchor = null, onDismiss = onDismiss, backdrop = backdrop) {
         val stack = LocalMenuStack.current
         val quality by MusicVideoEngine.quality.collectAsState()
         val qualityLabel = when (val held = quality.held) {
@@ -59,7 +71,7 @@ fun WatchSettingsMenu(open: Boolean, onDismiss: () -> Unit, speed: Float, onSpee
             IosMenuRow("Playback speed", Icons.Rounded.SlowMotionVideo, onClick = { stack?.push { _ -> SpeedPage(speed, onSpeed) } }, value = speedLabel(speed))
             IosMenuRow(
                 "Captions", Icons.Rounded.ClosedCaption,
-                onClick = { stack?.push { pop -> CaptionsPage(pop) } },
+                onClick = { stack?.push { pop -> CaptionsPage(videoId, pop) } },
                 value = if (WatchMode.captions) "On" else "Off",
             )
         }
@@ -127,12 +139,25 @@ private fun SpeedPage(initial: Float, onSpeed: (Float) -> Unit) {
     }
 }
 
+/** Off, then the video's tracks as YouTube lists them, auto-generated ones included. */
 @Composable
-private fun CaptionsPage(onDone: () -> Unit) {
+private fun CaptionsPage(videoId: String, onDone: () -> Unit) {
+    val tracks by produceState<List<CaptionTrack>?>(null, videoId) { value = YouTubeCaptions.tracks(videoId) }
+    val current = tracks?.let { YouTubeCaptions.pick(it, WatchMode.captionTrack, Locale.getDefault().language) }
     Column {
-        PageTitle("Captions", "From the video's transcript on YouTube")
+        PageTitle("Captions", null)
         CheckRow("Off", null, !WatchMode.captions) { WatchMode.captions = false; onDone() }
-        CheckRow("On", "When the video has a transcript", WatchMode.captions) { WatchMode.captions = true; onDone() }
+        when {
+            tracks == null -> Text("Loading…", fontSize = 14.sp, color = iosMenuColors().secondaryLabel, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            tracks!!.isEmpty() -> Text("This video has no captions", fontSize = 14.sp, color = iosMenuColors().secondaryLabel, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            else -> tracks!!.forEach { track ->
+                CheckRow(track.name, null, WatchMode.captions && track == current) {
+                    WatchMode.captionTrack = track.key
+                    WatchMode.captions = true
+                    onDone()
+                }
+            }
+        }
     }
 }
 

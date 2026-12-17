@@ -1020,9 +1020,7 @@ class PlaybackService : MediaLibraryService() {
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT,
                 reason = reason,
             )
-            // Prune consumed USER_QUEUE entries when playback enters CONTEXT,
-            // keeping the timeline clean and ensuring REPEAT_MODE_ALL loops only CONTEXT items.
-            QueueCoordinator.consumePlayedUserQueue(exoPlayer)
+            // Played USER_QUEUE rows are kept, so the queue still shows them above Now playing.
 
             // The queue moving on by itself. Nobody pressed anything, but it
             // is still this device deciding what the party plays next, and no
@@ -6114,6 +6112,11 @@ class PlaybackService : MediaLibraryService() {
     private fun saveBoundedContextSnapshot(player: ExoPlayer, immediately: Boolean = false) {
         if (ListenTogether.state.value.inParty) return
         val window = boundedContextWindow ?: return
+        // The queue was emptied (the mini player swiped away): nothing to save, and the old list must not come back.
+        if (player.mediaItemCount == 0) {
+            clearBoundedContext()
+            return
+        }
         val context = boundedContextRegistry.snapshot() ?: return
         val source = boundedContextSource ?: return
         if (context.contextToken != boundedContextToken || context.songs.isEmpty()) return

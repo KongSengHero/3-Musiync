@@ -690,6 +690,40 @@ object Innertube {
         }
 
     /** Timed caption transcript used as a last-resort lyrics source. */
+    /**
+     * The video's caption tracks, auto-generated ones included, as the Android VR
+     * client is given them: its timedtext URLs work without the PO token the web
+     * client's now need. Anonymous on purpose: captions are the same for everyone.
+     */
+    suspend fun captionTracks(videoId: String): JsonObject = withRetry {
+        client.post("$YOUTUBE_BASE/player") {
+            contentType(ContentType.Application.Json)
+            parameter("prettyPrint", "false")
+            header("User-Agent", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
+            setBody(
+                buildJsonObject {
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", "ANDROID_VR")
+                            put("clientVersion", "1.60.19")
+                            put("hl", currentLanguage)
+                        }
+                    }
+                    put("videoId", videoId)
+                },
+            )
+        }.body<JsonObject>()
+    }
+
+    /** One caption track's lines, as YouTube's json3 timedtext; [translateTo] asks YouTube to translate it. */
+    suspend fun timedText(baseUrl: String, translateTo: String? = null): String = withRetry {
+        // The track URL names its own format (srv3, XML); a second fmt is ignored, so it is swapped out.
+        client.get(baseUrl.replace(Regex("&fmt=[^&]*"), "")) {
+            parameter("fmt", "json3")
+            translateTo?.let { parameter("tlang", it) }
+        }.bodyAsText()
+    }
+
     suspend fun transcript(videoId: String): JsonObject = postMusic("get_transcript") {
         // get_transcript expects a tiny protobuf: field 1, length, video id.
         val bytes = byteArrayOf(10, videoId.toByteArray().size.toByte()) + videoId.toByteArray()

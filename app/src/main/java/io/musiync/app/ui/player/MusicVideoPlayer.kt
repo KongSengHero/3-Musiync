@@ -271,8 +271,18 @@ object MusicVideoEngine {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            // A seek on the audio: follow it at once rather than on the next tick.
+            // A seek on the audio: follow it at once rather than on the next tick,
+            // even mid-buffer, so a seek that never lands is replaced by this one.
             lastSeekAt = 0L
+            val exo = player
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && exo != null && loadedId != null &&
+                oldPosition.mediaItemIndex == newPosition.mediaItemIndex &&
+                exo.playbackState != Player.STATE_IDLE
+            ) {
+                seek(exo, newPosition.positionMs)
+                // Already buffering, the seek fires no state change: hold the sound here.
+                if (exo.playbackState == Player.STATE_BUFFERING) holdForPicture()
+            }
             sync()
         }
     }
@@ -293,6 +303,16 @@ object MusicVideoEngine {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            _loading.value = playbackState == Player.STATE_BUFFERING && loadedId != null
+            player?.let { _bufferedMs.value = it.bufferedPosition }
+            when (playbackState) {
+                Player.STATE_BUFFERING -> holdForPicture()
+                Player.STATE_READY -> {
+                    stallJob?.cancel()
+                    stallReloads = 0
+                    if (pausedFor != null && pausedFor == loadedId && _shownVideoId.value == loadedId) resumeSound()
+                }
+            }
             if (playbackState == Player.STATE_READY) player?.let { sabrInput?.endPlaybackSeek(it.currentPosition) }
             if (playbackState == Player.STATE_READY && seekStartedAt > 0L) {
                 val took = System.currentTimeMillis() - seekStartedAt
@@ -327,6 +347,52 @@ object MusicVideoEngine {
             unload()
             resumeSound()
         }
+    }
+
+    private val _loading = MutableStateFlow(false)
+
+    /** The picture is buffering: after a seek, a speed change, or running dry. */
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    private val _bufferedMs = MutableStateFlow(0L)
+
+    /** How far into the video the picture has loaded. */
+    val bufferedMs: StateFlow<Long> = _bufferedMs.asStateFlow()
+
+    private var stallJob: Job? = null
+
+    /** Reloads spent on the current wait; the sound gives up waiting after one. */
+    private var stallReloads = 0
+
+    /** The longest a picture may buffer before it is loaded again from where the sound is. */
+    private const val STALL_MS = 8_000L
+
+    /**
+     * The shown picture ran dry or is landing a seek: the sound waits for it, as
+     * one player would, and a picture that never lands is loaded again.
+     */
+    private fun holdForPicture() {
+        val id = loadedId ?: return
+        stallJob?.cancel()
+        stallJob = scope.launch {
+            delay(STALL_MS)
+            if (loadedId != id || player?.playbackState != Player.STATE_BUFFERING) return@launch
+            if (stallReloads >= 1) {
+                // Loaded again and still stuck: the sound goes on, and the picture catches up when it can.
+                TrackLog.w(TAG, "video: still buffering after a reload; playing the sound", about = id)
+                resumeSound()
+                return@launch
+            }
+            // The sound keeps waiting; the reloaded picture's first frame plays it.
+            TrackLog.w(TAG, "video: stuck buffering; loading again", about = id)
+            stallReloads++
+            load(id)
+        }
+        if (_shownVideoId.value != id || top() == null) return
+        val c = controller ?: return
+        if (c.currentMediaItem?.toSong()?.videoId != id || !c.playWhenReady) return
+        pausedFor = id
+        c.pause()
     }
 
     /** The app's MediaController, whose position the picture follows. Main thread. */
@@ -625,6 +691,9 @@ object MusicVideoEngine {
     private fun unload() {
         loadJob?.cancel()
         loadJob = null
+        stallJob?.cancel()
+        _loading.value = false
+        _bufferedMs.value = 0L
         syncJob?.cancel()
         syncJob = null
         loadedId = null
@@ -658,6 +727,12 @@ object MusicVideoEngine {
         if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
         // SABR fetches ahead of where the picture is, not of where the file was opened.
         sabrInput?.updatePlaybackPosition(exo.currentPosition)
+        _bufferedMs.value = exo.bufferedPosition
+        // The sound held for a picture that has since landed, should its READY have gone unheard.
+        if (pausedFor != null && pausedFor == loadedId && _shownVideoId.value == loadedId && exo.playbackState == Player.STATE_READY) {
+            resumeSound()
+            return
+        }
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()

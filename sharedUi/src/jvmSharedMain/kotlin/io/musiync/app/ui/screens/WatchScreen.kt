@@ -6,8 +6,9 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.ui.graphics.Brush
-import io.musiync.app.data.lyrics.LyricLine
-import io.musiync.app.data.lyrics.YouTubeTranscriptLyrics
+import io.musiync.app.data.innertube.CaptionCue
+import io.musiync.app.data.innertube.CaptionTrack
+import io.musiync.app.data.innertube.YouTubeCaptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -613,13 +614,24 @@ private fun VideoArea(
         PlayerPlatform.host.MusicVideo(videoId = videoId, fit = !fill, onRenderedChanged = {}, modifier = Modifier.matchParentSize())
         if (WatchMode.captions) Captions(videoId, player.position, Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp + barLift, start = 24.dp, end = 24.dp))
         if (skipHint != 0) {
+            // On a dark disc, so the white stays readable over a bright picture.
             Column(
-                Modifier.align(if (skipHint < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 40.dp),
+                Modifier.align(if (skipHint < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 28.dp)
+                    .size(96.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Icon(if (skipHint < 0) Icons.Rounded.FastRewind else Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(28.dp))
                 Text("$skipSeconds seconds",fontSize = 12.sp, color = Color.White)
             }
+        }
+        val loading by PlayerPlatform.host.musicVideoLoading.collectAsStateWithLifecycle()
+        if (loading) {
+            CircularProgressIndicator(
+                Modifier.align(Alignment.Center).size(48.dp),
+                color = Color.White,
+                strokeWidth = 4.dp,
+            )
         }
         if (boosted != null) {
             Row(
@@ -681,7 +693,8 @@ private fun VideoArea(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RoundControl(Icons.Rounded.SkipPrevious, 44, player.onPrevious)
-                    RoundControl(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 56, player.onPlayPause)
+                    // The spinner takes its place while the picture loads.
+                    if (loading) Spacer(Modifier.size(56.dp)) else RoundControl(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 56, player.onPlayPause)
                     RoundControl(Icons.Rounded.SkipNext, 44, player.onNext)
                 }
                 Row(
@@ -738,9 +751,15 @@ private fun VideoArea(
                 },
         ) {
             val width = maxWidth
+            val buffered by PlayerPlatform.host.musicVideoBufferedMs.collectAsStateWithLifecycle()
+            val bufferedFraction = if (player.durationMs > 0) (buffered.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
+            // Track, then what has loaded in a stronger gray, then what has played in red.
             Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f))
-                    .drawBehind { drawRect(YouTubeRed, size = size.copy(width = size.width * fraction())) },
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))
+                    .drawBehind {
+                        drawRect(BufferedGray, size = size.copy(width = size.width * bufferedFraction))
+                        drawRect(YouTubeRed, size = size.copy(width = size.width * fraction()))
+                    },
             )
             if (player.durationMs > 0) {
                 chapters.drop(1).forEach { c ->
@@ -1893,30 +1912,30 @@ private fun Retry(onRetry: () -> Unit) {
 }
 
 private val YouTubeRed = Color(0xFFFF0033)
+private val BufferedGray = Color(0xFF8C8C8C)
 
 /** The app icon's pink-to-blue. */
 val MusiyncGradient = Brush.linearGradient(listOf(Color(0xFFFEA5DC), Color(0xFFBB78FA), Color(0xFF83D0FC)))
 
 /**
- * YouTube's own transcript as captions, the line for where the video is. In
- * its own scope so the playhead's tick redraws only this.
+ * YouTube's captions (the channel's, else auto-generated), the lines for where
+ * the video is. In its own scope so the playhead's tick redraws only this.
  */
 @Composable
 private fun Captions(videoId: String, position: PlaybackPosition, modifier: Modifier) {
-    val cues by produceState<List<LyricLine>?>(null, videoId) { value = YouTubeTranscriptLyrics.lyrics(videoId) }
+    val tracks by produceState<List<CaptionTrack>?>(null, videoId) { value = YouTubeCaptions.tracks(videoId) }
+    val track = tracks?.let { YouTubeCaptions.pick(it, WatchMode.captionTrack, java.util.Locale.getDefault().language) } ?: return
+    val cues by produceState<List<CaptionCue>?>(null, track) { value = YouTubeCaptions.cues(track) }
     val list = cues ?: return
     val at = position.positionMs
-    val index = list.indexOfLast { it.timeMs <= at }
-    val cue = list.getOrNull(index) ?: return
-    val end = list.getOrNull(index + 1)?.timeMs ?: (cue.timeMs + CAPTION_MAX_MS)
-    if (at >= minOf(end, cue.timeMs + CAPTION_MAX_MS)) return
+    // Auto-generated lines overlap as they roll up; the last two showing read as YouTube's.
+    val showing = list.filter { at >= it.startMs && at < it.endMs }.takeLast(2)
+    if (showing.isEmpty()) return
     Text(
-        cue.text, fontSize = 15.sp, lineHeight = 20.sp, color = Color.White, textAlign = TextAlign.Center,
+        showing.joinToString("\n") { it.text }, fontSize = 15.sp, lineHeight = 20.sp, color = Color.White, textAlign = TextAlign.Center,
         modifier = modifier.clip(AppCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
-
-private const val CAPTION_MAX_MS = 7_000L
 
 /** The video's chapters as YouTube lists them: picture, title, and the time in its own chip. */
 @Composable

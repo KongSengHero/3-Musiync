@@ -129,6 +129,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override val musicVideoQuality: StateFlow<MusicVideoQualityUi> get() = MusicVideoEngine.quality
 
+    override val musicVideoLoading: StateFlow<Boolean> get() = MusicVideoEngine.loading
+
+    override val musicVideoBufferedMs: StateFlow<Long> get() = MusicVideoEngine.bufferedMs
+
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
 
     @Composable
