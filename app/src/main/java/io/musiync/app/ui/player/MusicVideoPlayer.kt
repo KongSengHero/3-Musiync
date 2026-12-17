@@ -38,6 +38,7 @@ import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.SabrBootstrap
 import com.metrolist.innertubex.sabr.SabrVideoStream
+import com.metrolist.innertubex.sabr.findSabrProtocolException
 import io.musiync.app.data.Http
 import io.musiync.app.data.TrackLog
 import io.musiync.app.data.innertube.InnerTubeXResolver
@@ -150,6 +151,21 @@ object MusicVideoEngine {
 
     /** Videos the age gate stopped, asked as age-restricted from the start. */
     private val ageGated = HashSet<String>()
+
+    /** Stream errors in a row, by video, each answered by a reload until [MAX_FAILURE_RELOADS]. */
+    private val failures = HashMap<String, Int>()
+
+    /** Pictures given up mid-playback (not ones that have none), for [revive]. */
+    private val givenUp = HashSet<String>()
+
+    /** Times each picture has been asked afresh after giving up; see [revive]. */
+    private val revivals = HashMap<String, Int>()
+
+    /** The picture's seek after a burst of audio seeks settles. */
+    private var pendingSeek: Job? = null
+
+    /** The timed retry of a picture given up mid-playback. */
+    private var reviveJob: Job? = null
 
     /** Clients whose picture googlevideo refused mid-playback, by video. */
     private val refused = HashMap<String, MutableSet<String>>()
@@ -271,17 +287,29 @@ object MusicVideoEngine {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            // A seek on the audio: follow it at once rather than on the next tick,
+            // A seek on the audio: follow it rather than wait for the tick's drift check,
             // even mid-buffer, so a seek that never lands is replaced by this one.
             lastSeekAt = 0L
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) controller?.currentMediaItem?.toSong()?.videoId?.let(::revive)
             val exo = player
             if (reason == Player.DISCONTINUITY_REASON_SEEK && exo != null && loadedId != null &&
                 oldPosition.mediaItemIndex == newPosition.mediaItemIndex &&
                 exo.playbackState != Player.STATE_IDLE
             ) {
-                seek(exo, newPosition.positionMs)
-                // Already buffering, the seek fires no state change: hold the sound here.
-                if (exo.playbackState == Player.STATE_BUFFERING) holdForPicture()
+                // A burst of seeks (a drag, ±10s tapped again and again) is one jump for the
+                // picture, once it settles: each seek is a new stream request, and a storm of
+                // them is what gets the stream cut off. Until then the tick's drift seek waits too.
+                lastSeekAt = System.currentTimeMillis()
+                pendingSeek?.cancel()
+                pendingSeek = scope.launch {
+                    delay(SEEK_SETTLE_MS)
+                    val audio = controller ?: return@launch
+                    if (player !== exo || loadedId == null || exo.playbackState == Player.STATE_IDLE) return@launch
+                    seek(exo, audio.currentPosition + if (audio.isPlaying) lead(audio.playbackParameters.speed) else 0L)
+                    // Already buffering, the seek fires no state change: hold the sound here.
+                    if (exo.playbackState == Player.STATE_BUFFERING) holdForPicture()
+                }
+                return
             }
             sync()
         }
@@ -310,6 +338,7 @@ object MusicVideoEngine {
                 Player.STATE_READY -> {
                     stallJob?.cancel()
                     stallReloads = 0
+                    loadedId?.let(failures::remove)
                     if (pausedFor != null && pausedFor == loadedId && _shownVideoId.value == loadedId) resumeSound()
                 }
             }
@@ -337,6 +366,17 @@ object MusicVideoEngine {
                     return
                 }
             }
+            // A stream or network error (rapid seeks on a SABR stream throw these) passes:
+            // load again from where the sound is, rather than giving up on the picture.
+            if (error.errorCode < PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) {
+                val tries = (failures[id] ?: 0) + 1
+                failures[id] = tries
+                if (tries <= MAX_FAILURE_RELOADS) {
+                    TrackLog.w(TAG, "video: reloading after ${error.errorCodeName} (try $tries)", about = id)
+                    load(id)
+                    return
+                }
+            }
             // Above 1080p YouTube serves VP9 and AV1, which not every phone
             // decodes: one more try on the H.264 ladder before giving up.
             if (loadedCap > AUTO_HEIGHT && stepDown.add(id)) {
@@ -344,9 +384,40 @@ object MusicVideoEngine {
                 return
             }
             noPicture += id
+            giveUpForNow(id)
             unload()
             resumeSound()
         }
+    }
+
+    /** [id]'s picture failed mid-playback: shown no more for now, and asked again on a seek or in a while. */
+    private fun giveUpForNow(id: String) {
+        noPicture += id
+        givenUp += id
+        reviveJob?.cancel()
+        reviveJob = scope.launch {
+            delay(REVIVE_AFTER_MS)
+            revive(id)
+        }
+    }
+
+    /**
+     * A picture given up mid-playback gets a fresh start: every client asked
+     * again, as YouTube's stream protection that turned them away often lifts
+     * for a new session. On a seek, or [REVIVE_AFTER_MS] later; at most
+     * [MAX_REVIVALS] times a video, so a picture that is really gone stays gone.
+     */
+    private fun revive(id: String) {
+        if (id !in givenUp || id !in noPicture || controller?.currentMediaItem?.toSong()?.videoId != id) return
+        val count = revivals[id] ?: 0
+        if (count >= MAX_REVIVALS) return
+        revivals[id] = count + 1
+        givenUp -= id
+        TrackLog.w(TAG, "video: asking for the picture afresh (revival ${count + 1})", about = id)
+        noPicture -= id
+        refused.remove(id)
+        failures.remove(id)
+        refresh()
     }
 
     private val _loading = MutableStateFlow(false)
@@ -378,9 +449,13 @@ object MusicVideoEngine {
             delay(STALL_MS)
             if (loadedId != id || player?.playbackState != Player.STATE_BUFFERING) return@launch
             if (stallReloads >= 1) {
-                // Loaded again and still stuck: the sound goes on, and the picture catches up when it can.
+                // Loaded again and still stuck: the sound goes on, and the picture keeps trying a while.
                 TrackLog.w(TAG, "video: still buffering after a reload; playing the sound", about = id)
                 resumeSound()
+                if (stallReloads < MAX_FAILURE_RELOADS) {
+                    stallReloads++
+                    load(id)
+                }
                 return@launch
             }
             // The sound keeps waiting; the reloaded picture's first frame plays it.
@@ -518,11 +593,16 @@ object MusicVideoEngine {
         return if (videoId in stepDown) minOf(held, AUTO_HEIGHT) else held
     }
 
-    /** A refusal from googlevideo itself, as opposed to a decoder or network failure. */
+    /** A refusal from googlevideo itself or a client's unreadable stream, as opposed to a decoder or network failure. */
     private fun isRefusal(error: PlaybackException): Boolean =
-        generateSequence<Throwable>(error) { it.cause }
-            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
-            .any { it.responseCode in REFUSAL_CODES }
+        // A SABR stream that turns protected (attestation wanted, after much seeking) refuses this
+        // client as surely as a 403: asking it again fails the same way, the next client may not.
+        error.findSabrProtocolException() != null ||
+            // Bytes the player can't read are no picture either; another client's may be.
+            error.errorCode in PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ||
+            generateSequence<Throwable>(error) { it.cause }
+                .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                .any { it.responseCode in REFUSAL_CODES }
 
     /**
      * [videoId]'s picture, asked plainly and then — when that found nothing —
@@ -598,6 +678,23 @@ object MusicVideoEngine {
         val cap = capFor(videoId)
         loadedCap = cap
         loadJob = scope.launch {
+            // A downloaded video plays its own file: no network, and the picture it was saved at.
+            io.musiync.app.download.Downloads.savedVideoUri(videoId)?.let { local ->
+                val exo = player ?: return@launch
+                val context = appContext ?: return@launch
+                val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                exo.setMediaSource(
+                    ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(context))
+                        .createMediaSource(MediaItem.fromUri(local)),
+                    start,
+                )
+                exo.playWhenReady = controller?.isPlaying == true
+                exo.prepare()
+                lastSeekAt = System.currentTimeMillis()
+                seekStartedAt = lastSeekAt
+                startSync()
+                return@launch
+            }
             val stream = try {
                 cachedStream(videoId, cap)
                     ?: prefetched(videoId, cap)
@@ -612,6 +709,9 @@ object MusicVideoEngine {
                 // (which clears [noPicture]), the rest not at all. A network
                 // failure is asked again on the next surface or track change.
                 if (e.reason != StreamResolveException.Reason.NETWORK) noPicture += videoId
+                // Every client turned away after this picture played: protection, not a
+                // video without one. Worth asking again later.
+                if (videoId in refused || videoId in failures) giveUpForNow(videoId)
                 resumeSound()
                 return@launch
             } catch (e: Exception) {
@@ -691,6 +791,7 @@ object MusicVideoEngine {
     private fun unload() {
         loadJob?.cancel()
         loadJob = null
+        pendingSeek?.cancel()
         stallJob?.cancel()
         _loading.value = false
         _bufferedMs.value = 0L
@@ -733,6 +834,8 @@ object MusicVideoEngine {
             resumeSound()
             return
         }
+        // A burst of seeks is still settling; its own seek follows it.
+        if (pendingSeek?.isActive == true) return
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()
@@ -787,6 +890,18 @@ object MusicVideoEngine {
 
     /** The same as the audio's: googlevideo's ways of refusing a URL. */
     private val REFUSAL_CODES = setOf(403, 404, 410)
+
+    /** Quiet after the last of a burst of seeks before the picture follows. */
+    private const val SEEK_SETTLE_MS = 350L
+
+    /** How long a given-up picture waits before it's asked afresh, unless a seek asks first. */
+    private const val REVIVE_AFTER_MS = 20_000L
+
+    /** Fresh starts a picture gets a session before it's left given up. */
+    private const val MAX_REVIVALS = 3
+
+    /** Stream errors in a row a picture is reloaded through before it's given up. */
+    private const val MAX_FAILURE_RELOADS = 3
 
     /** How many refused clients a picture is worth before it's given up — the audio's three. */
     private const val MAX_REFUSED_CLIENTS = 3
