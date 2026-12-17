@@ -437,7 +437,11 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
                 value = stringResource(R.string.delete),
                 tint = palette.accent,
                 accent = palette.accent,
-            ) { scope.launch { Downloads.delete(context, song.videoId) } }
+            ) {
+                ConfirmAsk.ask("Delete this download?", "\"${song.title}\" will be removed from this device. This can't be undone.") {
+                    Downloads.delete(context, song.videoId)
+                }
+            }
         } else if (!isOffline) {
             ActionRow(
                 icon = SfIcons.Download,

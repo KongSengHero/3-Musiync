@@ -3497,11 +3497,7 @@ private fun BitChordApp(
                                         )
                                     },
                                     onDelete = if (isDownloads) {
-                                        { selected ->
-                                            scope.launch {
-                                                selected.forEach { song -> Downloads.delete(context, song.videoId) }
-                                            }
-                                        }
+                                        { selected -> confirmDeleteDownloads(context, selected) }
                                     } else {
                                         null
                                     },
@@ -5536,20 +5532,28 @@ private fun BitChordApp(
                 onDelete = playlist?.let { p ->
                     {
                         browseActions = null
-                        viewModel.deletePlaylist(p)
+                        io.musiync.app.ui.components.ConfirmAsk.ask(
+                            "Delete \"${p.title}\"?",
+                            "The playlist will be deleted from your YouTube account. This can't be undone.",
+                        ) { viewModel.deletePlaylist(p) }
                     }
                 } ?: offlineEditable?.let { p ->
                     {
                         browseActions = null
                         // Its page has nothing left to show; take it away too.
-                        if (detail?.browseId == p.browseId) viewModel.closeDetail()
-                        OfflinePlaylists.delete(p.browseId)
+                        io.musiync.app.ui.components.ConfirmAsk.ask("Delete this playlist?", "It will be removed from this device. This can't be undone.") {
+                            if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                            OfflinePlaylists.delete(p.browseId)
+                        }
                     }
                 },
                 onDeleteDownload = target.downloadId?.let { id ->
                     {
                         browseActions = null
-                        scope.launch { Downloads.deleteCollection(context, id) }
+                        io.musiync.app.ui.components.ConfirmAsk.ask(
+                            "Delete these downloads?",
+                            "Its downloaded songs will be removed from this device. This can't be undone.",
+                        ) { Downloads.deleteCollection(context, id) }
                     }
                 },
             )
@@ -5736,6 +5740,7 @@ private fun BitChordApp(
         }
 
         io.musiync.app.ui.components.DownloadChoiceHost(hazeState)
+        io.musiync.app.ui.components.ConfirmHost(hazeState)
 
         // ---- Update available (once per launch; held until the welcome and Diwali greeting are done) ----
         if (showUpdateDialog && onboardingComplete && !showDiwali) {
@@ -6932,5 +6937,13 @@ private fun LocalPageReloads(
         if (topDetail?.browseId == io.musiync.app.data.smb.SmbConfig.BROWSE_ID) {
             viewModel.reloadLocalDetail(io.musiync.app.data.smb.SmbConfig.BROWSE_ID)
         }
+    }
+}
+
+/** The Downloads page's Delete on a selection; outside [BitChordApp], which is near the JVM method size limit. */
+private fun confirmDeleteDownloads(context: android.content.Context, selected: List<Song>) {
+    val what = if (selected.size == 1) "\"${selected.first().title}\"" else "${selected.size} downloads"
+    io.musiync.app.ui.components.ConfirmAsk.ask("Delete $what?", "They will be removed from this device. This can't be undone.") {
+        selected.forEach { song -> Downloads.delete(context, song.videoId) }
     }
 }
