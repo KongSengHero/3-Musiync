@@ -955,7 +955,7 @@ object YtMusicRepository {
                 .filter { it.playlistId != "WL" && it.playlistId != "LL" }
                 .forEach { list ->
                     val id = "VL" + list.playlistId
-                    if (have.add(id)) out += ShelfItem(list.title, list.subtitle, list.thumbnailUrl, null, id)
+                    if (have.add(id)) out += ShelfItem(list.title, playlistLine(list), list.thumbnailUrl, null, id)
                 }
             val token = page.continuation ?: break
             if (count++ >= MAX_PAGES) break
@@ -965,6 +965,13 @@ object YtMusicRepository {
         }
         return out
     }
+
+    /** "Owner · 23 videos": the card's first row without its "Playlist" tag, then the cover's count. */
+    private fun playlistLine(list: io.musiync.app.data.innertube.ChannelItem.Playlist): String =
+        (list.subtitle.split(" · ").filter { it.isNotBlank() && !it.equals("Playlist", ignoreCase = true) } +
+            listOfNotNull(list.countText?.takeIf { it.isNotBlank() }))
+            .distinct()
+            .joinToString(" · ")
 
     const val MAX_PAGES = 10
 
@@ -1065,9 +1072,14 @@ object YtMusicRepository {
     private suspend fun youtubeOnlyPlaylists(have: Set<String>): List<UserPlaylist> = runCatching {
         // shortcut: the endpoint wants a video; any public one lists the same playlists.
         val response = Innertube.youtubeAddToPlaylistOptions(ANY_PUBLIC_VIDEO)
-        io.musiync.app.data.innertube.YouTubeFeedParser.addToPlaylistOptions(response)
+        val options = io.musiync.app.data.innertube.YouTubeFeedParser.addToPlaylistOptions(response)
             .filter { (id, _) -> id !in have && id != "WL" && id != "LL" }
-            .map { (id, title) -> UserPlaylist(id, title, "", null) }
+        // The options carry titles only; the cover and "Owner · N videos" come from the Library feed.
+        val cards = if (options.isEmpty()) emptyMap() else withYouTubePlaylists(emptyList()).associateBy { it.browseId }
+        options.map { (id, title) ->
+            val card = cards["VL$id"]
+            UserPlaylist(id, title, card?.subtitle.orEmpty(), card?.thumbnailUrl)
+        }
     }.getOrDefault(emptyList())
 
     /** "Me at the zoo": the oldest upload on YouTube, as a video that won't go away. */

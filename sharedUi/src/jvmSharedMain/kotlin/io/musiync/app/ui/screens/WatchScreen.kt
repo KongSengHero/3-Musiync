@@ -1,6 +1,13 @@
 package io.musiync.app.ui.screens
 
 import io.musiync.app.ui.theme.AppCornerShape
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ClosedCaptionOff
+import androidx.compose.ui.graphics.Brush
+import io.musiync.app.data.lyrics.LyricLine
+import io.musiync.app.data.lyrics.YouTubeTranscriptLyrics
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -188,6 +195,11 @@ class WatchPlayer(
     val onQueueDragActive: (Boolean) -> Unit = {},
     val autoplayEnabled: Boolean = false,
     val queueLocked: Boolean = false,
+    /** Looping this video. */
+    val repeatOne: Boolean = false,
+    val onRepeatOne: (Boolean) -> Unit = {},
+    /** Opens the app's own settings menu (quality, speed, captions); null keeps the panel here. */
+    val onSettingsMenu: (() -> Unit)? = null,
 )
 
 /** The watch page's requests, and where its taps go. */
@@ -205,7 +217,7 @@ class WatchActions(
     val relatedMore: suspend (token: String) -> Pair<List<FeedVideo>, String?>? = { null },
 )
 
-private enum class Panel { DESCRIPTION, COMMENTS, QUEUE, SETTINGS }
+private enum class Panel { DESCRIPTION, COMMENTS, QUEUE, SETTINGS, CHAPTERS }
 
 /**
  * A YouTube video the way the YouTube app shows it: the picture on top with
@@ -324,8 +336,9 @@ fun WatchScreen(
     if (player.fullscreen) {
         VideoArea(
             videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
-            onCollapse = { player.onFullscreen(false) }, onSettings = { player.onFullscreen(false); panel = Panel.SETTINGS },
-            onChapters = { player.onFullscreen(false); panel = Panel.DESCRIPTION },
+            onCollapse = { player.onFullscreen(false) },
+            onSettings = { player.onSettingsMenu?.invoke() ?: run { player.onFullscreen(false); panel = Panel.SETTINGS } },
+            onChapters = { player.onFullscreen(false); panel = Panel.CHAPTERS },
             onPull = onPull, onPullEnd = onPullEnd,
             modifier = Modifier.fillMaxSize().graphicsLayer { translationY = pull },
             title = info?.title, channel = info?.owner?.name, related = related,
@@ -357,8 +370,8 @@ fun WatchScreen(
     Column(Modifier.fillMaxSize()) {
         VideoArea(
             videoId, thumbnailUrl, player, info?.chapters.orEmpty(), seekMs,
-            onCollapse = { collapse() }, onSettings = { panel = Panel.SETTINGS },
-            onChapters = { panel = Panel.DESCRIPTION },
+            onCollapse = { collapse() }, onSettings = { player.onSettingsMenu?.invoke() ?: run { panel = Panel.SETTINGS } },
+            onChapters = { panel = Panel.CHAPTERS },
             onPull = onPull, onPullEnd = onPullEnd,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).zIndex(1f).onSizeChanged { videoHeight = it.height }.graphicsLayer {
                 // Up: the picture grows toward full screen.
@@ -435,6 +448,7 @@ fun WatchScreen(
                 Panel.COMMENTS -> CommentsPanel(comments, actions, player.durationMs, seekMs, close)
                 Panel.QUEUE -> if (shown?.playlist != null) QueuePanel(shown, videoId, actions, close) else AppQueuePanel(player, close)
                 Panel.SETTINGS -> SettingsPanel(player, close)
+                Panel.CHAPTERS -> shown?.let { ChaptersPanel(it.chapters, player.position, seekMs, close) }
                 null -> Unit
             }
         }
@@ -597,6 +611,7 @@ private fun VideoArea(
     ) {
         AsyncImage(thumbnailUrl ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg", null, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
         PlayerPlatform.host.MusicVideo(videoId = videoId, fit = !fill, onRenderedChanged = {}, modifier = Modifier.matchParentSize())
+        if (WatchMode.captions) Captions(videoId, player.position, Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp + barLift, start = 24.dp, end = 24.dp))
         if (skipHint != 0) {
             Column(
                 Modifier.align(if (skipHint < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 40.dp),
@@ -637,17 +652,24 @@ private fun VideoArea(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    // To the music player, for this video from now on. Bright, so it is found.
-                    Row(
-                        Modifier.height(32.dp).clip(CircleShape).background(YouTubeRed)
-                            .clickable { player.onFullscreen(false); WatchMode.toMusicPlayer(videoId) }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    // To the music player, for this video from now on: the app's own colours, so it is found.
+                    Box(
+                        Modifier.padding(horizontal = 4.dp).size(32.dp).clip(CircleShape).background(MusiyncGradient)
+                            .clickable { player.onFullscreen(false); WatchMode.toMusicPlayer(videoId) },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text("Music player", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Icon(Icons.Rounded.MusicNote, "Music player", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
+                    Icon(
+                        if (player.repeatOne) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Loop",
+                        tint = if (player.repeatOne) Color.White else Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.size(40.dp).clip(CircleShape).clickable { player.onRepeatOne(!player.repeatOne) }.padding(8.dp),
+                    )
+                    Icon(
+                        if (WatchMode.captions) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff, "Captions",
+                        tint = if (WatchMode.captions) Color.White else Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.size(40.dp).clip(CircleShape).clickable { WatchMode.captions = !WatchMode.captions }.padding(8.dp),
+                    )
                     Icon(
                         Icons.Rounded.Settings, "Settings", tint = Color.White,
                         modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onSettings).padding(8.dp),
@@ -1871,6 +1893,63 @@ private fun Retry(onRetry: () -> Unit) {
 }
 
 private val YouTubeRed = Color(0xFFFF0033)
+
+/** The app icon's pink-to-blue. */
+val MusiyncGradient = Brush.linearGradient(listOf(Color(0xFFFEA5DC), Color(0xFFBB78FA), Color(0xFF83D0FC)))
+
+/**
+ * YouTube's own transcript as captions, the line for where the video is. In
+ * its own scope so the playhead's tick redraws only this.
+ */
+@Composable
+private fun Captions(videoId: String, position: PlaybackPosition, modifier: Modifier) {
+    val cues by produceState<List<LyricLine>?>(null, videoId) { value = YouTubeTranscriptLyrics.lyrics(videoId) }
+    val list = cues ?: return
+    val at = position.positionMs
+    val index = list.indexOfLast { it.timeMs <= at }
+    val cue = list.getOrNull(index) ?: return
+    val end = list.getOrNull(index + 1)?.timeMs ?: (cue.timeMs + CAPTION_MAX_MS)
+    if (at >= minOf(end, cue.timeMs + CAPTION_MAX_MS)) return
+    Text(
+        cue.text, fontSize = 15.sp, lineHeight = 20.sp, color = Color.White, textAlign = TextAlign.Center,
+        modifier = modifier.clip(AppCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+private const val CAPTION_MAX_MS = 7_000L
+
+/** The video's chapters as YouTube lists them: picture, title, and the time in its own chip. */
+@Composable
+private fun ChaptersPanel(chapters: List<WatchChapter>, position: PlaybackPosition, seekMs: (Long) -> Unit, onClose: () -> Unit) {
+    PanelHeader("Chapters", onClose = onClose)
+    val current = chapters.indexOfLast { it.startMs <= position.positionMs }.coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+        itemsIndexed(chapters, key = { i, c -> "ch:$i:${c.startMs}" }) { index, chapter ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(if (index == current) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f) else Color.Transparent)
+                    .clickable { seekMs(chapter.startMs) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(AppCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    chapter.thumbnailUrl?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(chapter.title, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        clock(chapter.startMs), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TimestampBlue,
+                        modifier = Modifier.clip(AppCornerShape(4.dp)).background(TimestampBlue.copy(alpha = 0.15f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val TimestampBlue = Color(0xFF3EA6FF)
 
 private fun clock(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)

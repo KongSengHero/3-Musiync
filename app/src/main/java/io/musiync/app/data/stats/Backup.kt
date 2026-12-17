@@ -23,8 +23,9 @@ import java.time.format.DateTimeFormatter
  *
  * ## What is in it
  *
- * Every preference except credentials (see [AppSettings.exportPrefs]), and every
- * month of listening. Not the audio cache, the downloads or the artwork: those
+ * Every preference except credentials (see [AppSettings.exportPrefs]), every
+ * month of listening, Musiync's play history, the queue with the track and spot
+ * it stopped at, playlists kept on the phone, and lyrics the user wrote. Not the audio cache, the downloads or the artwork: those
  * are megabytes that re-fetch themselves, and a backup that is mostly cache is
  * one nobody keeps.
  *
@@ -48,7 +49,7 @@ object Backup {
 
     /** A suggested filename, dated so successive exports don't collide. */
     fun suggestedName(): String =
-        "bitchord-backup-${DateTimeFormatter.ofPattern("yyyy-MM-dd").format(
+        "musiync-backup-${DateTimeFormatter.ofPattern("yyyy-MM-dd").format(
             Instant.now().atZone(ZoneId.systemDefault()),
         )}.json"
 
@@ -70,6 +71,8 @@ object Backup {
                     PrefValue.of(value)?.let { key to it }
                 }.toMap(),
                 listening = buckets,
+                stores = STORES.associateWith { name -> readStore(context, name) }.filterValues { it.isNotEmpty() },
+                files = readFiles(context),
             )
             val text = json.encodeToString(BackupFile.serializer(), file)
             context.contentResolver.openOutputStream(target, "wt")
@@ -93,13 +96,18 @@ object Backup {
                 ?.use { it.readBytes().decodeToString() }
                 ?: error("Couldn't open that file")
             val file = runCatching { json.decodeFromString(BackupFile.serializer(), text) }
-                .getOrElse { error("That doesn't look like a BitChord backup") }
+                .getOrElse { error("That doesn't look like a Musiync backup") }
             require(file.app == APP_TAG) { "That backup is from another app" }
             require(file.version <= SCHEMA_VERSION) {
-                "That backup was written by a newer version of BitChord"
+                "That backup was written by a newer version of Musiync"
             }
 
             ListeningStats.importAll(file.listening)
+            file.stores.filterKeys { it in STORES }.forEach { (name, values) -> writeStore(context, name, values) }
+            writeFiles(context, file.files)
+            // Read again now; the rest (queue, offline playlists) are read at the next launch.
+            PlayHistory.init(context)
+            io.musiync.app.data.spotify.LocalPlaylistStore.init(context)
             AppSettings.importPrefs(file.settings.mapValues { it.value.decoded() })
             // Shares AppSettings' preference file, so it has already been
             // overwritten by the line above — it just doesn't know yet.
@@ -124,6 +132,62 @@ object Backup {
     private const val APP_TAG = "bitchord"
 
     /**
+     * The app's own stores beside its settings, as preference files: the last
+     * queue with the track and position it stopped at, and playlists kept on
+     * the phone. None holds a credential.
+     */
+    private val STORES = listOf(
+        "bitchord_last_played",
+        "bitchord_local_playlists",
+        "bitchord_offline_playlists",
+    )
+
+    /** Files under filesDir that are the user's own: Musiync's play history and lyrics they wrote. */
+    private const val PLAY_HISTORY_FILE = "play_history.json"
+    private const val MY_LYRICS_DIR = "my-lyrics"
+
+    private fun readStore(context: Context, name: String): Map<String, PrefValue> =
+        context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+            .mapNotNull { (key, value) -> PrefValue.of(value)?.let { key to it } }
+            .toMap()
+
+    private fun writeStore(context: Context, name: String, values: Map<String, PrefValue>) {
+        val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+        values.forEach { (key, pref) ->
+            when (val v = pref.decoded()) {
+                is Boolean -> editor.putBoolean(key, v)
+                is Int -> editor.putInt(key, v)
+                is Long -> editor.putLong(key, v)
+                is Float -> editor.putFloat(key, v)
+                is String -> editor.putString(key, v)
+                is Set<*> -> editor.putStringSet(key, v.filterIsInstance<String>().toSet())
+            }
+        }
+        editor.commit()
+    }
+
+    /** Paths relative to filesDir, to their text. */
+    private fun readFiles(context: Context): Map<String, String> {
+        val root = context.filesDir
+        val wanted = listOf(java.io.File(root, PLAY_HISTORY_FILE)) +
+            java.io.File(root, MY_LYRICS_DIR).listFiles().orEmpty().filter { it.isFile }
+        return wanted.filter { it.isFile }
+            .associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
+    }
+
+    private fun writeFiles(context: Context, files: Map<String, String>) {
+        val root = context.filesDir.canonicalFile
+        files.forEach { (path, text) ->
+            // Only the two places export writes from; nothing in the file may point elsewhere.
+            if (path != PLAY_HISTORY_FILE && !path.startsWith("$MY_LYRICS_DIR/")) return@forEach
+            val target = java.io.File(root, path).canonicalFile
+            if (!target.path.startsWith(root.path + java.io.File.separator)) return@forEach
+            target.parentFile?.mkdirs()
+            target.writeText(text)
+        }
+    }
+
+    /**
      * Bump when the shape below stops being readable by an older build. A file
      * from a *newer* schema is refused rather than partially read; one from an
      * older schema is read as-is, since every field has a default.
@@ -139,6 +203,10 @@ object Backup {
         val exportedAt: String = "",
         val settings: Map<String, PrefValue> = emptyMap(),
         val listening: List<StoredBucket> = emptyList(),
+        /** Preference files beside the settings, by file name: queue, last track, local playlists. */
+        val stores: Map<String, Map<String, PrefValue>> = emptyMap(),
+        /** The user's own files: play history, lyrics they wrote. */
+        val files: Map<String, String> = emptyMap(),
     )
 
     /** One preference, with the type it has to be restored as. */

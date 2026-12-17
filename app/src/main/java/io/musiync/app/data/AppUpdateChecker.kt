@@ -43,7 +43,7 @@ object AppUpdateChecker {
     private const val CACHE_SUBDIR = "updates"
 
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/kushagrasinghx/BitChord/releases/latest"
+        "https://api.github.com/repos/KongSengHero/3-Musiync/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -70,7 +70,7 @@ object AppUpdateChecker {
      * BitChord's, the app this one grew out of: its "update" is a different
      * app, and installing it over Musiync would replace it.
      */
-    private const val ENABLED = false
+    private const val ENABLED = true
 
     suspend fun check() = withContext(Dispatchers.IO) {
         if (!ENABLED) return@withContext
@@ -128,10 +128,16 @@ object AppUpdateChecker {
                 if (ours) name.removeSuffix(".apk").removeSuffix(".APK") to url else null
             }
             .orEmpty()
-        apks.firstOrNull { (name, _) -> '_' !in name }?.second
-            ?: Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
-                apks.firstOrNull { (name, _) -> name.endsWith("_$abi") }?.second
+        // Musiync's releases: Musiync-<date>-arm64 / -armv7 / -universal. The split for
+        // this phone is smaller; universal installs anywhere.
+        Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+            val suffix = when (abi) {
+                "arm64-v8a" -> "-arm64"
+                "armeabi-v7a" -> "-armv7"
+                else -> return@firstNotNullOfOrNull null
             }
+            apks.firstOrNull { (name, _) -> name.endsWith(suffix, ignoreCase = true) }?.second
+        } ?: apks.firstOrNull { (name, _) -> name.endsWith("-universal", ignoreCase = true) }?.second
     }.getOrNull()
 
     /**
@@ -150,7 +156,7 @@ object AppUpdateChecker {
             val dir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
             // Drop anything left over from an earlier attempt.
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "bitchord-${info.version}.apk")
+            val target = File(dir, "musiync-${info.version}.apk")
 
             val request = Request.Builder().url(url).build()
             Http.client.newCall(request).execute().use { response ->

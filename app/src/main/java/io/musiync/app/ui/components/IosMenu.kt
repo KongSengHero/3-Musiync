@@ -11,6 +11,12 @@ import io.musiync.app.ui.components.backdrop.drawBackdrop
 import io.musiync.app.ui.components.backdrop.effects.blur
 import io.musiync.app.ui.components.backdrop.effects.colorControls
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -403,6 +409,10 @@ fun <T : Any> IosMenuPopover(
     val shown = requested ?: last ?: return
     val (menuItem, menuAnchor) = shown
     val open = item != null
+    // Sheets opened from this one (Video info, a picker) stack over it.
+    val stack = remember { MenuStack() }
+    LaunchedEffect(menuItem) { stack.entries.clear() }
+    val baseScale by animateFloatAsState(1f - STACK_SHRINK * stack.depth, label = "menuStackScale")
 
     val context = LocalContext.current
     val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -445,12 +455,13 @@ fun <T : Any> IosMenuPopover(
         } else {
             progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing))
             last = null
+            stack.entries.clear()
         }
     }
 
     // Not a plain BackHandler: inside the player's sheet that loses to the
     // sheet's own dismiss, and back would take the player down under the menu.
-    PlayerBackHandler(enabled = open, onBack = onDismiss)
+    PlayerBackHandler(enabled = open, onBack = { if (stack.depth > 0) stack.pop() else onDismiss() })
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -544,6 +555,10 @@ fun <T : Any> IosMenuPopover(
                     } else {
                         translationY = (1f - p) * size.height + dragPx
                     }
+                    // Shrinks back under the sheets stacked on it.
+                    scaleX = baseScale
+                    scaleY = baseScale
+                    transformOrigin = TransformOrigin(0.5f, 0f)
                 }
                 // Taps between rows land on the sheet, not the scrim under it.
                 .pointerInput(Unit) {}
@@ -582,7 +597,147 @@ fun <T : Any> IosMenuPopover(
                         .clip(AppCornerShape(2.dp))
                         .background(colors.secondaryLabel.copy(alpha = 0.45f)),
                 )
-                content(menuItem)
+                CompositionLocalProvider(LocalMenuStack provides stack) { content(menuItem) }
+            }
+        }
+        stack.entries.forEachIndexed { index, entry ->
+            key(entry.id) {
+                val above = stack.entries.drop(index + 1).count { !it.leaving }
+                StackedMenuSheet(
+                    entry = entry,
+                    scale = 1f - STACK_SHRINK * above,
+                    backdrop = backdrop,
+                    hazeState = hazeState,
+                    reduceMotion = reduceMotion,
+                    scrim = scrim,
+                    topInset = with(density) { insets.getTop(this).toDp() } + 8.dp,
+                    onPop = { stack.pop(entry) },
+                    onGone = { stack.entries.remove(entry) },
+                ) {
+                    CompositionLocalProvider(LocalMenuStack provides stack) { entry.content { stack.pop(entry) } }
+                }
+            }
+        }
+    }
+}
+
+/** How much smaller each sheet gets for every sheet stacked over it. */
+private const val STACK_SHRINK = 0.1f
+
+/**
+ * The sheets opened from inside an [IosMenuPopover], topmost last. A page
+ * pushed here rises over the sheet it came from, which shrinks back and
+ * darkens under it; back, or a tap outside, takes the top one away.
+ * Null outside a popover (a held row's menu), where callers swap in place.
+ */
+@Stable
+class MenuStack {
+    internal class Entry(val id: Int, val content: @Composable (pop: () -> Unit) -> Unit) {
+        var leaving by mutableStateOf(false)
+    }
+
+    internal val entries = mutableStateListOf<Entry>()
+    private var nextId = 0
+
+    /** Sheets up over the first one, not counting any on their way out. */
+    val depth: Int get() = entries.count { !it.leaving }
+
+    fun push(content: @Composable (pop: () -> Unit) -> Unit) {
+        entries += Entry(nextId++, content)
+    }
+
+    /** Takes the top sheet away. */
+    fun pop() {
+        entries.lastOrNull { !it.leaving }?.leaving = true
+    }
+
+    internal fun pop(entry: Entry) {
+        val at = entries.indexOf(entry)
+        if (at >= 0) entries.drop(at).forEach { it.leaving = true }
+    }
+}
+
+val LocalMenuStack = staticCompositionLocalOf<MenuStack?> { null }
+
+@Composable
+private fun StackedMenuSheet(
+    entry: MenuStack.Entry,
+    scale: Float,
+    backdrop: Backdrop?,
+    hazeState: HazeState?,
+    reduceMotion: Boolean,
+    scrim: Color,
+    topInset: androidx.compose.ui.unit.Dp,
+    onPop: () -> Unit,
+    onGone: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    val shownScale by animateFloatAsState(scale, label = "stackedSheetScale")
+    LaunchedEffect(entry.leaving) {
+        if (!entry.leaving) {
+            progress.animateTo(
+                1f,
+                if (reduceMotion) tween(120, easing = LinearEasing) else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f),
+            )
+        } else {
+            progress.animateTo(0f, tween(if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing))
+            onGone()
+        }
+    }
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val colors = iosMenuColors()
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                .background(scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = !entry.leaving,
+                    onClick = onPop,
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(top = topInset)
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val p = progress.value
+                    if (reduceMotion) alpha = p.coerceIn(0f, 1f) else translationY = (1f - p) * size.height
+                    scaleX = shownScale
+                    scaleY = shownScale
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                .pointerInput(Unit) {}
+                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState, shape = MenuSheetShape),
+        ) {
+            Column(
+                Modifier
+                    .then(
+                        if (dark && !plain) {
+                            Modifier.additiveChrome(true)
+                        } else {
+                            Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        },
+                    )
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 10.dp, bottom = 8.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(AppCornerShape(2.dp))
+                        .background(colors.secondaryLabel.copy(alpha = 0.45f)),
+                )
+                content()
             }
         }
     }

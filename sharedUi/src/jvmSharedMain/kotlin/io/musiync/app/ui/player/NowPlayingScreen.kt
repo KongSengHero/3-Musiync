@@ -3820,20 +3820,17 @@ fun NowPlayingScreen(
                             }
                             Spacer(Modifier.width(10.dp))
                             // A video: over to YouTube's watch page, and kept there.
-                            // Red, so it stands out from the glyphs beside it.
+                            // Icon only, in the app icon's gradient, the same as the watch page's way back.
                             if (song.isVideo && song.localUri == null) {
-                                Row(
+                                Box(
                                     Modifier
-                                        .height(32.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFFF0033))
-                                        .clickable { io.musiync.app.ui.screens.WatchMode.toWatchPage(song.videoId) }
-                                        .padding(horizontal = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        .background(io.musiync.app.ui.screens.MusiyncGradient)
+                                        .clickable { io.musiync.app.ui.screens.WatchMode.toWatchPage(song.videoId) },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Rounded.SmartDisplay, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Text("Video", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Icon(Icons.Rounded.SmartDisplay, "Video", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(Modifier.width(8.dp))
                             }

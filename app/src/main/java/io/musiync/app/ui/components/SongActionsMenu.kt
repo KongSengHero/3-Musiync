@@ -185,8 +185,12 @@ fun SongActionsMenu(
      * as before — present when the id is there, absent when it never was.
      */
     resolvingLinks: Boolean = false,
+    /** The track that is playing (or being watched): no Play next / Play last for it. */
+    isCurrent: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
+    // Inside a popover, sub-pages stack over the menu instead of replacing its rows.
+    val menuStack = LocalMenuStack.current
     var pickingSleepTimer by remember { mutableStateOf(false) }
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
@@ -207,8 +211,11 @@ fun SongActionsMenu(
 
         // The six everyday rows, in this order; nothing hides behind "More".
         if (startsGroup()) IosMenuSeparator()
-        ActionRow(SfIcons.PlayLast, stringResource(R.string.queue), accent = palette.accent, onClick = onAddToQueue)
-        ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
+        // Not for the track already playing: queueing it again is noise there.
+        if (!isCurrent) {
+            ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
+            ActionRow(SfIcons.PlayLast, stringResource(R.string.play_last), accent = palette.accent, onClick = onAddToQueue)
+        }
         if (canRate) {
             ActionRow(SfIcons.AddToPlaylist, stringResource(R.string.add_to_playlist), accent = palette.accent, onClick = onAddToPlaylist)
         }
@@ -220,7 +227,14 @@ fun SongActionsMenu(
             SfIcons.Info,
             stringResource(if (song.isVideo) R.string.video_info else R.string.song_info),
             accent = palette.accent,
-        ) { showingSongInfo = true }
+        ) {
+            val stack = menuStack
+            if (stack != null) {
+                stack.push { pop -> StackedPage { SongInfoPage(song, palette, onBack = pop) } }
+            } else {
+                showingSongInfo = true
+            }
+        }
 
         // Only where the menu was opened from that list: the one way to take the track out of it.
         if (onRemoveFromPlaylist != null || onRemoveFromHistory != null) {
@@ -266,7 +280,14 @@ fun SongActionsMenu(
                 label = stringResource(R.string.sleep_timer),
                 value = sleepTimerStatus(),
                 accent = palette.accent,
-            ) { pickingSleepTimer = true }
+            ) {
+                val stack = menuStack
+                if (stack != null) {
+                    stack.push { pop -> StackedPage { SleepTimerPicker(palette = palette, onBack = pop) } }
+                } else {
+                    pickingSleepTimer = true
+                }
+            }
             onAutomixOverview?.let {
                 ActionRow(SfIcons.GraphicEq, stringResource(R.string.automix_overview), accent = palette.accent, onClick = it)
             }
@@ -297,6 +318,14 @@ fun SongActionsMenu(
                 rows()
             }
         }
+    }
+}
+
+/** A page stacked over the menu, in the menu's own row style, scrolling if tall. */
+@Composable
+private fun StackedPage(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { content() }
     }
 }
 

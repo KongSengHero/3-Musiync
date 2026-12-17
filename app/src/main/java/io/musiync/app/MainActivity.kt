@@ -4876,6 +4876,7 @@ private fun BitChordApp(
                 // The player backfills its own track; any other row is
                 // looked up as the menu opens — see `needsLinks` above.
                 resolvingLinks = if (fromPlayer) linksLoading else needsLinks && menuLinksLoading,
+                isCurrent = song.videoId == player.song?.videoId,
                 showSleepTimer = fromPlayer,
                 // Offered for every playing track with a YouTube upload
                 // behind it, not only for one an upgrade visibly swapped:
@@ -6749,6 +6750,7 @@ private fun WatchOverlay(
     val playing = player.song
     var fullscreen by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(controller?.playbackParameters?.speed ?: 1f) }
+    var settingsOpen by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? android.app.Activity
     val orientation = io.musiync.app.ui.theme.rememberScreenOrientation()
     var wasFullscreen by remember { mutableStateOf(false) }
@@ -6820,9 +6822,23 @@ private fun WatchOverlay(
             onQueueDragActive = { active -> controller?.setQueueDragActive(active) },
             autoplayEnabled = autoplayEnabled,
             queueLocked = queueLocked,
+            repeatOne = player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE,
+            onRepeatOne = { on ->
+                controller?.repeatMode = if (on) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
+            },
+            onSettingsMenu = { settingsOpen = true },
         ),
         actions = actions,
         onCollapse = WatchMode::minimize,
+    )
+    io.musiync.app.ui.player.WatchSettingsMenu(
+        open = settingsOpen,
+        onDismiss = { settingsOpen = false },
+        speed = speed,
+        onSpeed = { value ->
+            speed = value
+            controller?.setPlaybackSpeed(value)
+        },
     )
 }
 

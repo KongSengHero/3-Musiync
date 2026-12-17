@@ -28,6 +28,9 @@ internal class WatchPage(
  * run of videos started on the watch page stays there.
  */
 object WatchMode {
+    /** Captions over the picture, on for every video until turned off. */
+    var captions by mutableStateOf(false)
+
     /** The watch page open over the app: the video, and the YouTube playlist it is in. */
     var watching by mutableStateOf<Pair<String, String?>?>(null)
         private set
